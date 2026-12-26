@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from './app.mjs'
 import { openDatabase } from './db.mjs'
-import { aggregatePrefectures, matchesEarthquake } from '../src/utils.js'
+import { aggregatePrefectures, fitMapBounds, pinchMapView, matchesEarthquake } from '../src/utils.js'
 
 test('receiver database is read-only and uses latest prefecture reports', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'yure-receiver-'))
@@ -59,6 +59,9 @@ test('receiver database is read-only and uses latest prefecture reports', async 
   insert.run('event-1', 'Tokyo', 7, '2026-01-03T00:00:00Z')
   const updated = await (await fetch(url)).json()
   assert.equal(updated.events[0].max_intensity, 9)
+  const linked = await (await fetch(url.replace('?days=7', '/event-1'))).json()
+  assert.deepEqual(linked.event, updated.events[0])
+  assert.equal((await fetch(url.replace('?days=7', '/missing'))).status, 404)
 })
 
 test('time windows, observation joins, boundaries, and invalid input', async t => {
@@ -92,6 +95,45 @@ test('time windows, observation joins, boundaries, and invalid input', async t =
   }
   const defaultWindow = await (await fetch(url)).json()
   assert.equal(defaultWindow.days, 7)
+  const linked = await (await fetch(`${url}/6`)).json()
+  assert.equal(linked.event.id, 6)
+  assert.deepEqual(linked.event.observations, [])
+  const observed = await (await fetch(`${url}/1`)).json()
+  observed.event.observations.sort((a, b) => a.prefecture.localeCompare(b.prefecture))
+  defaultWindow.events[0].observations.sort((a, b) => a.prefecture.localeCompare(b.prefecture))
+  assert.deepEqual(observed.event, defaultWindow.events[0])
+  for (const invalid of ['missing', '1%20OR%201=1']) {
+    assert.equal((await fetch(`${url}/${invalid}`)).status, 404)
+  }
+})
+
+test('map fits the full affected area with padding and resets without bounds', () => {
+  const bounds = [[[600, 200], [650, 250]], [[550, 250], [600, 400]]]
+  const view = fitMapBounds(bounds)
+  assert.equal(view.zoom, 2.7)
+  for (const bound of bounds) for (const [x, y] of bound) {
+    const screenX = 470 + view.pan.x + view.zoom * (x - 470)
+    const screenY = 350 + view.pan.y + view.zoom * (y - 350)
+    assert.ok(screenX >= 80 && screenX <= 860)
+    assert.ok(screenY >= 80 && screenY <= 620)
+  }
+  assert.equal(fitMapBounds([[[125, 560], [127, 562]]]).zoom, 8)
+  assert.deepEqual(fitMapBounds([]), { zoom: 1, pan: { x: 0, y: 0 } })
+})
+
+test('pinch zoom preserves the map point under the fingers and follows their midpoint', () => {
+  const view = { zoom: 2, pan: { x: 70, y: -30 } }
+  const start = [{ x: 200, y: 300 }, { x: 300, y: 300 }]
+  const current = [{ x: 180, y: 340 }, { x: 380, y: 340 }]
+  const result = pinchMapView(view, start, current)
+  assert.equal(result.zoom, 4)
+  const mapX = 470 + (250 - 470 - view.pan.x) / view.zoom
+  const mapY = 350 + (300 - 350 - view.pan.y) / view.zoom
+  assert.equal(470 + result.pan.x + (mapX - 470) * result.zoom, 280)
+  assert.equal(350 + result.pan.y + (mapY - 350) * result.zoom, 340)
+  assert.equal(pinchMapView(view, start, [{ x: 200, y: 300 }, { x: 1200, y: 300 }]).zoom, 8)
+  assert.deepEqual(pinchMapView(view, start, [{ x: 200, y: 300 }, { x: 210, y: 300 }]),
+    { zoom: 1, pan: { x: 0, y: 0 } })
 })
 
 test('prefecture aggregation uses per-location observations, not event maximum', () => {

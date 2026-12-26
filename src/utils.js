@@ -44,3 +44,28 @@ export function aggregatePrefectures(events) {
   }
   return result
 }
+export function fitMapBounds(bounds) {
+  if (!bounds.length) return { zoom: 1, pan: { x: 0, y: 0 } }
+  const x0 = Math.min(...bounds.map(bound => bound[0][0]))
+  const y0 = Math.min(...bounds.map(bound => bound[0][1]))
+  const x1 = Math.max(...bounds.map(bound => bound[1][0]))
+  const y1 = Math.max(...bounds.map(bound => bound[1][1]))
+  const zoom = Math.max(1, Math.min(8, 780 / Math.max(1, x1 - x0), 540 / Math.max(1, y1 - y0)))
+  return { zoom, pan: { x: (470 - (x0 + x1) / 2) * zoom, y: (350 - (y0 + y1) / 2) * zoom } }
+}
+export function pinchMapView(view, start, current) {
+  const distance = points => Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y)
+  const midpoint = points => ({ x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 })
+  const zoom = Math.max(1, Math.min(8, view.zoom * distance(current) / Math.max(1, distance(start))))
+  if (zoom === 1) return { zoom, pan: { x: 0, y: 0 } }
+  const origin = midpoint(start)
+  const target = midpoint(current)
+  const ratio = zoom / view.zoom
+  return {
+    zoom,
+    pan: {
+      x: target.x - 470 - (origin.x - 470 - view.pan.x) * ratio,
+      y: target.y - 350 - (origin.y - 350 - view.pan.y) * ratio,
+    },
+  }
+}

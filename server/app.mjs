@@ -7,10 +7,10 @@ import { prefectureNames } from '../src/utils.js'
 const receiverPrefectures = new Map(Object.entries(prefectureNames).map(([ja, en]) => [en.toLowerCase(), ja]))
 const receiverIntensity = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 7, 7: 9 }
 
-function readReceiverEvents(db, start, end) {
+function readReceiverEvents(db, start, end, id) {
   db.exec('BEGIN')
   try {
-    const events = readReceiverSnapshot(db, start, end)
+    const events = readReceiverSnapshot(db, start, end, id)
     db.exec('COMMIT')
     return events
   } catch (error) {
@@ -19,13 +19,17 @@ function readReceiverEvents(db, start, end) {
   }
 }
 
-function readReceiverSnapshot(db, start, end) {
+function readReceiverSnapshot(db, start, end, id) {
+  const condition = id === undefined
+    ? 'julianday(observed_at) >= julianday(?) AND julianday(observed_at) <= julianday(?)'
+    : 'eid = ?'
+  const parameters = id === undefined ? [start, end] : [id]
   const events = db.prepare(`
     SELECT eid, observed_at, region, latitude, longitude, magnitude
     FROM earthquakes
-    WHERE julianday(observed_at) >= julianday(?) AND julianday(observed_at) <= julianday(?)
+    WHERE ${condition}
     ORDER BY julianday(observed_at) DESC, eid DESC
-  `).all(start, end).map(row => {
+  `).all(...parameters).map(row => {
     const magnitude = typeof row.magnitude === 'string' && /^[+-]?\d+(?:\.\d+)?$/.test(row.magnitude.trim())
       ? Number(row.magnitude) : null
     return {
@@ -42,10 +46,12 @@ function readReceiverSnapshot(db, start, end) {
         ORDER BY julianday(o.reported_at) DESC, o.report_marker DESC, o.id DESC
       ) AS revision
       FROM prefecture_observations o JOIN earthquakes e ON e.eid = o.eid
-      WHERE julianday(e.observed_at) >= julianday(?) AND julianday(e.observed_at) <= julianday(?)
+      WHERE ${id === undefined
+        ? 'julianday(e.observed_at) >= julianday(?) AND julianday(e.observed_at) <= julianday(?)'
+        : 'e.eid = ?'}
     )
     SELECT eid, prefecture, intensity FROM latest WHERE revision = 1
-  `).all(start, end)
+  `).all(...parameters)
   for (const row of observations) {
     const prefecture = receiverPrefectures.get(row.prefecture.toLowerCase())
     const intensity = receiverIntensity[row.intensity]
@@ -62,6 +68,29 @@ function readReceiverSnapshot(db, start, end) {
     event.max_intensity = Math.max(event.max_intensity, intensity)
   }
   return events
+}
+
+function readArchiveEvents(db, start, end, id) {
+  const condition = id === undefined
+    ? 'julianday(e.occurred_at) >= julianday(?) AND julianday(e.occurred_at) <= julianday(?)'
+    : 'e.id = ?'
+  const parameters = id === undefined ? [start, end] : [id]
+  const events = db.prepare(`
+    SELECT e.*, COALESCE(MAX(o.intensity), 0) AS max_intensity
+    FROM earthquakes e LEFT JOIN observations o ON o.earthquake_id = e.id
+    WHERE ${condition}
+    GROUP BY e.id ORDER BY julianday(e.occurred_at) DESC, e.id DESC
+  `).all(...parameters)
+  const observations = db.prepare(`
+    SELECT o.* FROM observations o JOIN earthquakes e ON e.id = o.earthquake_id
+    WHERE ${condition}
+  `).all(...parameters)
+  const byEvent = new Map()
+  for (const row of observations) {
+    if (!byEvent.has(row.earthquake_id)) byEvent.set(row.earthquake_id, [])
+    byEvent.get(row.earthquake_id).push({ prefecture: row.prefecture, intensity: row.intensity })
+  }
+  return events.map(event => ({ ...event, observations: byEvent.get(event.id) || [] }))
 }
 
 export function createApp({ db, demo, receiver }, clock = () => Date.now()) {
@@ -84,29 +113,29 @@ export function createApp({ db, demo, receiver }, clock = () => Date.now()) {
       if (receiver) {
         return res.json({ demo, days, start, end, prefectures, intensity_ambiguous: true, events: readReceiverEvents(db, start, end) })
       }
-      const events = db.prepare(`
-        SELECT e.*, COALESCE(MAX(o.intensity), 0) AS max_intensity
-        FROM earthquakes e LEFT JOIN observations o ON o.earthquake_id = e.id
-        WHERE julianday(e.occurred_at) >= julianday(?) AND julianday(e.occurred_at) <= julianday(?)
-        GROUP BY e.id ORDER BY julianday(e.occurred_at) DESC, e.id DESC
-      `).all(start, end)
-      const observations = db.prepare(`
-        SELECT o.* FROM observations o JOIN earthquakes e ON e.id = o.earthquake_id
-        WHERE julianday(e.occurred_at) >= julianday(?) AND julianday(e.occurred_at) <= julianday(?)
-      `).all(start, end)
-      const byEvent = new Map()
-      for (const row of observations) {
-        if (!byEvent.has(row.earthquake_id)) byEvent.set(row.earthquake_id, [])
-        byEvent.get(row.earthquake_id).push({ prefecture: row.prefecture, intensity: row.intensity })
-      }
       res.json({
         demo, days, start, end, prefectures,
-        events: events.map(event => ({ ...event, observations: byEvent.get(event.id) || [] })),
+        events: readArchiveEvents(db, start, end),
       })
     } catch (error) { next(error) }
   })
+  app.get('/api/earthquakes/:id', (req, res, next) => {
+    try {
+      const events = receiver
+        ? readReceiverEvents(db, null, null, req.params.id)
+        : readArchiveEvents(db, null, null, req.params.id)
+      if (!events.length) return res.status(404).json({ error: 'Earthquake event not found.' })
+      res.json({ event: events[0] })
+    } catch (error) { next(error) }
+  })
   const dist = resolve('dist')
-  if (existsSync(dist)) app.use(express.static(dist))
+  if (existsSync(dist)) {
+    app.use(express.static(dist))
+    app.get('/:eventId', (req, res, next) => {
+      if (['api', 'assets', 'data'].includes(req.params.eventId) || !req.accepts('html')) return next()
+      res.sendFile(resolve(dist, 'index.html'))
+    })
+  }
   app.use((error, _req, res, _next) => {
     console.error('Request failed:', error)
     res.status(500).json({ error: 'Unable to read earthquake data. Check the server logs and database schema.' })

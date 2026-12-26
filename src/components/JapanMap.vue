@@ -1,9 +1,9 @@
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { geoMercator, geoPath, geoGraticule } from 'd3-geo'
-import { aggregatePrefectures, eventDateFormatter, timeFormatter, intensityColor, intensityLabels, prefectureNames } from '../utils'
+import { aggregatePrefectures, eventDateFormatter, timeFormatter, fitMapBounds, pinchMapView, intensityColor, intensityLabels, prefectureNames } from '../utils'
 
-const props = defineProps({ events: { type: Array, required: true }, selected: Object, loading: Boolean, motion: Boolean, labels: { type: Array, default: () => intensityLabels } })
+const props = defineProps({ events: { type: Array, required: true }, selected: Object, focused: Object, loading: Boolean, motion: Boolean, labels: { type: Array, default: () => intensityLabels } })
 const emit = defineEmits(['select'])
 const features = ref([])
 const error = ref('')
@@ -14,6 +14,8 @@ const tooltipPosition = ref({ left: '12px', top: '12px' })
 const zoom = ref(1)
 const pan = ref({ x: 0, y: 0 })
 let drag = null
+const pointers = new Map()
+let gestureMoved = false
 const projection = geoMercator().center([137.4, 37.6]).scale(1840).translate([465, 360])
 const insetProjection = geoMercator().center([127.6, 26.1]).scale(2250).translate([126, 562])
 const path = geoPath(projection)
@@ -90,30 +92,99 @@ async function loadMap() {
     }))
   } catch (cause) { error.value = cause.message }
 }
-function featurePath(feature) {
+function displayedFeature(feature) {
   const isOkinawa = feature.properties.N03_001 === '沖縄県'
   const coordinates = feature.geometry.coordinates.filter(polygon => isOkinawa
     ? polygon[0][0][0] > 126 && polygon[0][0][0] < 129.5
     : polygon[0][0][1] > 30 && polygon[0][0][0] < 147)
-  return (isOkinawa ? insetPath : path)({ ...feature, geometry: { ...feature.geometry, coordinates } })
+  return { ...feature, geometry: { ...feature.geometry, coordinates } }
 }
-function changeZoom(delta) { zoom.value = Math.max(1, Math.min(2.5, zoom.value + delta)); if (zoom.value === 1) pan.value = { x: 0, y: 0 } }
+function featurePath(feature) {
+  return (feature.properties.N03_001 === '沖縄県' ? insetPath : path)(displayedFeature(feature))
+}
+function focusEvent() {
+  drag = null
+  pointers.clear()
+  hovered.value = null
+  if (!props.focused) {
+    zoom.value = 1
+    pan.value = { x: 0, y: 0 }
+    return
+  }
+  const affected = new Set(props.focused.observations.map(observation => observation.prefecture))
+  const bounds = features.value.filter(feature => affected.has(feature.properties.N03_001)).map(feature =>
+    (feature.properties.N03_001 === '沖縄県' ? insetPath : path).bounds(displayedFeature(feature)))
+    .filter(bound => bound.flat().every(Number.isFinite))
+  if (!bounds.length && props.focused.latitude != null && props.focused.longitude != null) {
+    const [x, y] = (props.focused.latitude < 30 ? insetProjection : projection)([props.focused.longitude, props.focused.latitude])
+    bounds.push([[x - 60, y - 60], [x + 60, y + 60]])
+  }
+  const view = fitMapBounds(bounds)
+  zoom.value = view.zoom
+  pan.value = view.pan
+}
+watch([() => props.focused, features], focusEvent, { immediate: true })
+function changeZoom(delta) {
+  const previous = zoom.value
+  zoom.value = Math.max(1, Math.min(8, previous + delta))
+  pan.value = zoom.value === 1 ? { x: 0, y: 0 }
+    : { x: pan.value.x * zoom.value / previous, y: pan.value.y * zoom.value / previous }
+}
 function wheelZoom(event) {
   if (event.ctrlKey || event.metaKey || !event.deltaY ||
-    (event.deltaY > 0 && zoom.value <= 1) || (event.deltaY < 0 && zoom.value >= 2.5)) return
+    (event.deltaY > 0 && zoom.value <= 1) || (event.deltaY < 0 && zoom.value >= 8)) return
   event.preventDefault()
   changeZoom(event.deltaY < 0 ? .3 : -.3)
 }
 function pointerDown(event) {
-  if (zoom.value <= 1 || event.target.closest('[data-epicenter]')) return
-  drag = { x: event.clientX, y: event.clientY, pan: { ...pan.value } }
-  event.currentTarget.setPointerCapture(event.pointerId)
+  if (!pointers.size) gestureMoved = false
+  if (event.button !== 0 || event.pointerType !== 'touch' &&
+    (zoom.value <= 1 || event.target.closest('[data-epicenter]'))) return
+  pointers.set(event.pointerId, {
+    ...mapPosition(event), clientX: event.clientX, clientY: event.clientY,
+  })
+  // Capture on the original target so an unmoved epicenter tap still clicks it.
+  event.target.setPointerCapture(event.pointerId)
+  if (pointers.size >= 2) { gestureMoved = true; hovered.value = null }
+  startGesture()
+}
+function mapPosition(event) {
+  const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(event.currentTarget.getScreenCTM().inverse())
+  return { x: point.x, y: point.y }
+}
+function startGesture() {
+  drag = pointers.size ? {
+    points: [...pointers.values()].slice(0, 2).map(point => ({ x: point.x, y: point.y })),
+    zoom: zoom.value, pan: { ...pan.value },
+  } : null
 }
 function pointerMove(event) {
   if (hovered.value) positionTooltip(event.clientX, event.clientY)
-  if (!drag) return
-  const factor = 940 / event.currentTarget.getBoundingClientRect().width
-  pan.value = { x: drag.pan.x + (event.clientX - drag.x) * factor, y: drag.pan.y + (event.clientY - drag.y) * factor }
+  const pointer = pointers.get(event.pointerId)
+  if (!pointer || !drag) return
+  const position = mapPosition(event)
+  pointer.x = position.x
+  pointer.y = position.y
+  if (Math.hypot(event.clientX - pointer.clientX, event.clientY - pointer.clientY) > 5) {
+    gestureMoved = true
+    hovered.value = null
+  }
+  const current = [...pointers.values()].slice(0, 2)
+  if (current.length === 2) {
+    const view = pinchMapView(drag, drag.points, current)
+    zoom.value = view.zoom
+    pan.value = view.pan
+  } else if (zoom.value > 1 && gestureMoved) {
+    pan.value = { x: drag.pan.x + current[0].x - drag.points[0].x, y: drag.pan.y + current[0].y - drag.points[0].y }
+  }
+}
+function pointerEnd(event) {
+  if (!pointers.delete(event.pointerId)) return
+  if (event.type === 'pointercancel' || event.type === 'lostpointercapture') gestureMoved = true
+  startGesture()
+}
+function selectEpicenter(point, event) {
+  if (!gestureMoved || event.detail === 0) emit('select', point)
 }
 onMounted(loadMap)
 </script>
@@ -122,7 +193,7 @@ onMounted(loadMap)
   <div ref="stage" class="map-stage" :class="{ 'motion-off': !motion, 'is-previewing': selected }">
     <div v-if="error" class="map-error" role="alert">{{ error }} <v-btn variant="text" @click="loadMap">Retry map</v-btn></div>
     <svg v-else viewBox="0 0 940 700" role="img" aria-label="Interactive map of Japan's 47 prefectures and earthquake epicenters"
-      @wheel="wheelZoom" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerleave="hovered = null" @keydown.esc="hovered = null" @pointerup="drag = null" @pointercancel="drag = null">
+      @wheel="wheelZoom" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerleave="hovered = null" @keydown.esc="hovered = null" @pointerup="pointerEnd" @pointercancel="pointerEnd" @lostpointercapture="pointerEnd">
       <defs>
         <pattern id="ocean-dots" width="9" height="9" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".65" fill="#b9c9c7" opacity=".35" /></pattern>
         <filter id="halo" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="7" /></filter>
@@ -163,7 +234,7 @@ onMounted(loadMap)
             :aria-describedby="hovered?.event?.id === point.id ? 'map-tooltip' : undefined"
             @mouseenter="showTooltip({ type: 'event', event: point }, $event)" @mouseleave="hovered = null"
             @focus="showTooltip({ type: 'event', event: point }, $event)" @blur="hovered = null"
-            @click="emit('select', point)" @keydown.enter.prevent="emit('select', point)" @keydown.space.prevent="emit('select', point)">
+            @click="selectEpicenter(point, $event)" @keydown.enter.prevent="emit('select', point)" @keydown.space.prevent="emit('select', point)">
             <circle class="epicenter-target" r="10" fill="transparent" />
             <circle class="pulse-ring" :r="selected ? 22 : 12" />
             <circle class="pulse-ring second" :r="selected ? 22 : 12" />
@@ -185,7 +256,7 @@ onMounted(loadMap)
       <p v-else class="tooltip-empty">{{ selected ? 'No observation for this event.' : 'No observations in this time window.' }}</p>
     </div>
     <div class="map-zoom">
-      <v-btn size="small" variant="text" aria-label="Zoom in" :disabled="zoom >= 2.5" @click="changeZoom(.3)">+</v-btn>
+      <v-btn size="small" variant="text" aria-label="Zoom in" :disabled="zoom >= 8" @click="changeZoom(.3)">+</v-btn>
       <v-btn size="small" variant="text" aria-label="Zoom out" :disabled="zoom <= 1" @click="changeZoom(-.3)">−</v-btn>
       <v-btn size="small" variant="text" aria-label="Reset map view" @click="zoom = 1; pan = { x: 0, y: 0 }">⌖</v-btn>
     </div>

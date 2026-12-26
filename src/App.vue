@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import JapanMap from './components/JapanMap.vue'
 import { aggregatePrefectures, approximateIntensityLabels, dateFormatter, eventDateFormatter, timeFormatter, intensityColor, intensityLabels, matchesEarthquake } from './utils'
 
@@ -12,11 +12,17 @@ const pinned = ref(null)
 const selected = computed(() => hovering.value || pinned.value)
 const motion = ref(true)
 const about = ref(false)
+const contact = ref(false)
+const contactLinks = [
+  { label: 'Email', text: 'yurefyi@gmail.com', href: 'mailto:yurefyi@gmail.com' },
+  { label: 'Twitter / X', text: '@yurefyi', href: 'https://twitter.com/yurefyi', external: true },
+]
 const search = ref('')
 const minimum = ref(0)
 const tableSection = ref(null)
 const activeNav = ref('map')
 let requestId = 0
+let selectionRequestId = 0
 const events = computed(() => (payload.value?.events || []).filter(event =>
   (minimum.value === 0 || event.magnitude != null && event.magnitude >= minimum.value) && matchesEarthquake(event, search.value)))
 const aggregate = computed(() => aggregatePrefectures(events.value))
@@ -29,6 +35,7 @@ const detail = computed(() => selected.value || events.value[0])
 const latestTime = computed(() => payload.value ? timeFormatter.format(new Date(payload.value.end)) : '—')
 async function loadEvents() {
   const id = ++requestId
+  const selectionId = ++selectionRequestId
   loading.value = true
   error.value = ''
   hovering.value = null
@@ -38,24 +45,57 @@ async function loadEvents() {
     const response = await fetch(`/api/earthquakes?days=${days.value}`)
     if (!response.ok) throw new Error(`Earthquake data could not be loaded (${response.status}).`)
     const data = await response.json()
-    if (id === requestId) payload.value = data
+    if (id !== requestId) return
+    payload.value = data
+    const segments = window.location.pathname.split('/').filter(Boolean)
+    if (segments.length > 1) throw new Error('Invalid earthquake link.')
+    if (segments.length) {
+      const eventId = decodeURIComponent(segments[0])
+      let event = data.events.find(event => String(event.id) === eventId)
+      if (!event) {
+        const response = await fetch(`/api/earthquakes/${encodeURIComponent(eventId)}`)
+        if (response.status === 404) throw new Error(`Earthquake "${eventId}" was not found in the archive.`)
+        if (!response.ok) throw new Error(`Linked earthquake could not be loaded (${response.status}).`)
+        event = (await response.json()).event
+      }
+      if (id === requestId && selectionId === selectionRequestId) pinned.value = event
+    }
   } catch (cause) {
-    if (id === requestId) error.value = `${cause.message} Check that the SQLite API is running, then retry.`
+    if (id === requestId && (!payload.value || selectionId === selectionRequestId)) {
+      error.value = `${cause.message} Retry the request or choose another event.`
+    }
   } finally { if (id === requestId) loading.value = false }
 }
 function togglePin(event) {
+  error.value = ''
   if (pinned.value?.id === event.id) clearSelection()
-  else pinned.value = event
+  else {
+    ++selectionRequestId
+    pinned.value = event
+    updateUrl(`/${encodeURIComponent(event.id)}`)
+  }
 }
 function navigate(section) {
   activeNav.value = section
   if (section === 'archive') tableSection.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   else document.getElementById('atlas')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
-function clearSelection() { hovering.value = null; pinned.value = null }
-watch(days, loadEvents)
+function updateUrl(path) {
+  if (window.location.pathname !== path) window.history.pushState(null, '', path)
+}
+function clearSelection() {
+  ++selectionRequestId
+  hovering.value = null
+  pinned.value = null
+  updateUrl('/')
+}
+watch(days, () => { clearSelection(); loadEvents() })
 watch([search, minimum], clearSelection)
-onMounted(loadEvents)
+onMounted(() => {
+  window.addEventListener('popstate', loadEvents)
+  loadEvents()
+})
+onUnmounted(() => window.removeEventListener('popstate', loadEvents))
 </script>
 
 <template>
@@ -71,6 +111,7 @@ onMounted(loadEvents)
           <button :class="{ active: activeNav === 'map' }" @click="navigate('map')">Map <span>地図</span></button>
           <button :class="{ active: activeNav === 'archive' }" @click="navigate('archive')">History <span>記録</span></button>
           <button @click="about = true">About <span>概要</span></button>
+          <button aria-haspopup="dialog" @click="contact = true">Contact <span lang="ja">お問い合わせ</span></button>
         </nav>
       </header>
 
@@ -93,7 +134,7 @@ onMounted(loadEvents)
                 <div><span class="stat-value"><span class="magnitude-prefix">M</span>{{ loading ? '—' : strongest }}</span><span class="stat-label">Largest magnitude</span></div>
                 <div><span class="stat-value">{{ loading ? '—' : Object.keys(aggregate).length }}<span class="stat-unit">/ 47</span></span><span class="stat-label">Prefectures affected</span></div>
               </div>
-              <JapanMap :events="events" :selected="selected" :loading="loading" :motion="motion" :labels="labels" @select="togglePin" />
+              <JapanMap :events="events" :selected="selected" :focused="pinned" :loading="loading" :motion="motion" :labels="labels" @select="togglePin" />
               <div v-if="loading" class="map-loading" role="status"><v-progress-circular indeterminate size="24" width="2" color="primary" /><span>Loading earthquakes…</span></div>
               <div class="map-bottomline"><div class="intensity-legend"><span>JMA INTENSITY</span><span v-for="rank in [1, 2, 3, 4, 5, 7, 9]" :key="rank" class="legend-item"><i :style="{ background: intensityColor(rank) }" />{{ labels[rank] }}</span></div><button class="motion-button" :aria-pressed="motion" @click="motion = !motion"><span>{{ motion ? 'Ⅱ' : '▷' }}</span> {{ motion ? 'Pause motion' : 'Enable motion' }}</button></div>
             </div>
@@ -136,6 +177,35 @@ onMounted(loadEvents)
       </main>
       <footer class="site-footer"><span>Colors: maximum JMA intensity · {{ payload?.demo ? 'Synthetic demo data — not a live feed' : 'SQLite archive' }}</span><span>MAP: <a href="https://nlftp.mlit.go.jp/ksj/" target="_blank" rel="noreferrer">MLIT NATIONAL LAND NUMERICAL INFORMATION</a> · VIA SMARTNEWS</span><span>{{ latestTime }} JST</span></footer>
     </div>
-    <v-dialog v-model="about" scrollable><v-card class="about-card"><v-card-title>Reading the atlas <span lang="ja">地図の読み方</span></v-card-title><v-card-text><p>YURE (揺れ, “shaking”) is a visual exploration of Japan's earthquake archive, not an early-warning or safety service.</p><h3>Magnitude is not intensity.</h3><p>Magnitude describes an earthquake's size. JMA intensity describes shaking observed at a location. Colors show each prefecture's highest recorded intensity; halos highlight activity. Blue is lower intensity, red is higher.</p><h3>Explore an individual tremor.</h3><p>Hover or keyboard-focus an event to preview it. Click an event or epicenter to pin it. Only prefectures with observations shake, with motion scaled by their own intensity. Use “Pause motion” for a still view. Your system's reduced-motion preference is also respected.</p><h3>Data & boundaries</h3><p>{{ payload?.demo ? 'This installation uses synthetic demonstration earthquakes in a local SQLite database. Dates are generated when the demo database is first created. These are not real earthquake reports.' : 'This installation reads a local SQLite earthquake archive through a Node.js API. The time windows end at the time of each request.' }} All displayed times are Japan Standard Time. No automatic live refresh is implied.</p><p>Administrative geometry: MLIT National Land Numerical Information, simplified by SmartNews Media Research Institute. The Okinawa inset shows the main island region; remote islands are omitted from this display. Borders are for visualization, not legal or navigational use.</p><p>JMA scale: 1, 2, 3, 4, 5−, 5+, 6−, 6+, 7. Missing observations are shown as unknown, never as measured zero.</p></v-card-text><v-card-actions><v-spacer/><v-btn color="primary" variant="flat" @click="about = false">Back to the atlas</v-btn></v-card-actions></v-card></v-dialog>
+    <v-dialog v-model="about" scrollable>
+      <v-card class="about-card">
+        <v-card-title>Reading the atlas <span lang="ja">地図の読み方</span></v-card-title>
+        <v-card-text>
+          <p>YURE (揺れ, “shaking”) is a visual exploration of Japan's earthquake archive, not an early-warning or safety service.</p>
+          <h3>Magnitude is not intensity.</h3>
+          <p>Magnitude describes an earthquake's size. JMA intensity describes shaking observed at a location. Colors show each prefecture's highest recorded intensity; halos highlight activity. Blue is lower intensity, red is higher.</p>
+          <h3>Explore an individual tremor.</h3>
+          <p>Hover or keyboard-focus an event to preview it. Click an event or epicenter to pin it. Only prefectures with observations shake, with motion scaled by their own intensity. Use “Pause motion” for a still view. Your system's reduced-motion preference is also respected.</p>
+          <h3>Data & boundaries</h3>
+          <p>{{ payload?.demo ? 'This installation uses synthetic demonstration earthquakes in a local SQLite database. Dates are generated when the demo database is first created. These are not real earthquake reports.' : 'This installation reads a local SQLite earthquake archive through a Node.js API. The time windows end at the time of each request.' }} All displayed times are Japan Standard Time. No automatic live refresh is implied.</p>
+          <p>Administrative geometry: MLIT National Land Numerical Information, simplified by SmartNews Media Research Institute. The Okinawa inset shows the main island region; remote islands are omitted from this display. Borders are for visualization, not legal or navigational use.</p>
+          <p>JMA scale: 1, 2, 3, 4, 5−, 5+, 6−, 6+, 7. Missing observations are shown as unknown, never as measured zero.</p>
+          <h3>Contact & social feed</h3>
+          <p>Get in touch by email or follow YURE on Twitter / X.</p>
+          <p v-for="link in contactLinks" :key="link.href">{{ link.label }}: <a :href="link.href" :target="link.external ? '_blank' : undefined" :rel="link.external ? 'noopener noreferrer' : undefined">{{ link.text }}</a></p>
+        </v-card-text>
+        <v-card-actions><v-spacer/><v-btn color="primary" variant="flat" @click="about = false">Back to the atlas</v-btn></v-card-actions>
+      </v-card>
+    </v-dialog>
+    <v-dialog v-model="contact" max-width="520" scrollable aria-labelledby="contact-title">
+      <v-card class="about-card">
+        <v-card-title id="contact-title">Contact YURE <span lang="ja">お問い合わせ</span></v-card-title>
+        <v-card-text>
+          <p>Have a question, feedback, or an idea for the atlas? Get in touch or follow our social feed.</p>
+          <h3 v-for="link in contactLinks" :key="link.href">{{ link.label }}<br><a :href="link.href" :target="link.external ? '_blank' : undefined" :rel="link.external ? 'noopener noreferrer' : undefined">{{ link.text }}</a></h3>
+        </v-card-text>
+        <v-card-actions><v-spacer/><v-btn color="primary" variant="flat" @click="contact = false">Back to the atlas</v-btn></v-card-actions>
+      </v-card>
+    </v-dialog>
   </v-app>
 </template>
