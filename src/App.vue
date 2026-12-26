@@ -158,7 +158,7 @@ onUnmounted(() => window.removeEventListener('popstate', handlePopState))
             <div class="map-panel">
               <div class="map-topline">
                 <div class="map-heading"><span class="live-dot" /><strong>{{ selected ? 'EARTHQUAKE REPLAY' : 'SEISMIC ACTIVITY' }}</strong><span class="map-range">{{ selected ? dateFormatter.format(new Date(selected.occurred_at)) : `PAST ${days === 1 ? '24 HOURS' : `${days} DAYS`}` }}</span></div>
-                <span class="demo-label">{{ payload?.demo ? 'DEMONSTRATION DATA' : loading ? 'CONNECTING…' : error ? 'DATA UNAVAILABLE' : 'SQLITE ARCHIVE' }}</span>
+                <span v-if="payload?.demo || loading || error" class="demo-label">{{ payload?.demo ? 'DEMONSTRATION DATA' : loading ? 'CONNECTING…' : 'DATA UNAVAILABLE' }}</span>
               </div>
               <div class="map-stat-row">
                 <div><span class="stat-value">{{ loading ? '—' : events.length }}<span class="stat-unit">events</span></span><span class="stat-label">Recorded earthquakes</span></div>
@@ -206,7 +206,7 @@ onUnmounted(() => window.removeEventListener('popstate', handlePopState))
           </div>
         </section>
       </main>
-      <footer class="site-footer"><span>Colors: maximum JMA intensity · {{ payload?.demo ? 'Synthetic demo data — not a live feed' : 'SQLite archive' }}</span><span>MAP: <a href="https://nlftp.mlit.go.jp/ksj/" target="_blank" rel="noreferrer">MLIT NATIONAL LAND NUMERICAL INFORMATION</a> · VIA SMARTNEWS</span><button class="cookie-settings" @click="cookieSettings = true">Cookie settings</button><span>{{ latestTime }} JST</span></footer>
+      <footer class="site-footer"><span>Colors: maximum JMA intensity<template v-if="payload?.demo"> · Synthetic demo data — not a live feed</template></span><span>MAP: <a href="https://nlftp.mlit.go.jp/ksj/" target="_blank" rel="noreferrer">MLIT NATIONAL LAND NUMERICAL INFORMATION</a> · VIA SMARTNEWS</span><button class="cookie-settings" @click="cookieSettings = true">Cookie settings</button><span>{{ latestTime }} JST</span></footer>
     </div>
     <v-dialog v-model="about" scrollable>
       <v-card class="about-card">

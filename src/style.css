@@ -121,3 +121,8 @@
   .brand{min-height:40px}
   .main-nav{width:100%;height:44px;justify-content:space-between}
 }
+@media(min-width:741px){
+  .map-panel{align-self:start;height:clamp(450px,calc(100dvh - 154px),800px)}
+  .map-stage{min-height:0}
+  .map-stage>svg{max-height:min(100%,637px)}
+}
