@@ -43,7 +43,10 @@ async function loadEvents() {
     if (id === requestId) error.value = `${cause.message} Check that the SQLite API is running, then retry.`
   } finally { if (id === requestId) loading.value = false }
 }
-function togglePin(event) { pinned.value = pinned.value?.id === event.id ? null : event }
+function togglePin(event) {
+  if (pinned.value?.id === event.id) clearSelection()
+  else pinned.value = event
+}
 function navigate(section) {
   activeNav.value = section
   if (section === 'archive') tableSection.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })

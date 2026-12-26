@@ -98,6 +98,12 @@ function featurePath(feature) {
   return (isOkinawa ? insetPath : path)({ ...feature, geometry: { ...feature.geometry, coordinates } })
 }
 function changeZoom(delta) { zoom.value = Math.max(1, Math.min(2.5, zoom.value + delta)); if (zoom.value === 1) pan.value = { x: 0, y: 0 } }
+function wheelZoom(event) {
+  if (event.ctrlKey || event.metaKey || !event.deltaY ||
+    (event.deltaY > 0 && zoom.value <= 1) || (event.deltaY < 0 && zoom.value >= 2.5)) return
+  event.preventDefault()
+  changeZoom(event.deltaY < 0 ? .3 : -.3)
+}
 function pointerDown(event) {
   if (zoom.value <= 1 || event.target.closest('[data-epicenter]')) return
   drag = { x: event.clientX, y: event.clientY, pan: { ...pan.value } }
@@ -116,7 +122,7 @@ onMounted(loadMap)
   <div ref="stage" class="map-stage" :class="{ 'motion-off': !motion, 'is-previewing': selected }">
     <div v-if="error" class="map-error" role="alert">{{ error }} <v-btn variant="text" @click="loadMap">Retry map</v-btn></div>
     <svg v-else viewBox="0 0 940 700" role="img" aria-label="Interactive map of Japan's 47 prefectures and earthquake epicenters"
-      @pointerdown="pointerDown" @pointermove="pointerMove" @pointerleave="hovered = null" @keydown.esc="hovered = null" @pointerup="drag = null" @pointercancel="drag = null">
+      @wheel="wheelZoom" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerleave="hovered = null" @keydown.esc="hovered = null" @pointerup="drag = null" @pointercancel="drag = null">
       <defs>
         <pattern id="ocean-dots" width="9" height="9" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".65" fill="#b9c9c7" opacity=".35" /></pattern>
         <filter id="halo" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="7" /></filter>
