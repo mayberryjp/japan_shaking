@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import JapanMap from './components/JapanMap.vue'
 import CookieConsent from './components/CookieConsent.vue'
 import { trackAnalyticsPage } from './analytics'
+import { createEarthquakeTracker } from './live'
 import { aggregatePrefectures, approximateIntensityLabels, createEventSnapshot, dateFormatter, eventDateFormatter, timeFormatter, intensityColor, intensityLabels, matchesEarthquake, prefectureNames } from './utils'
 
 const days = ref(365)
@@ -11,9 +12,13 @@ const loading = ref(true)
 const error = ref('')
 const hovering = ref(null)
 const pinned = ref(null)
+const liveEvent = ref(null)
+const liveAlert = ref(null)
+const liveError = ref('')
 const routeEventId = ref(window.location.pathname.match(/^\/(\d{14})\/?$/)?.[1] || '')
 const captureMode = computed(() => Boolean(routeEventId.value))
-const selected = computed(() => captureMode.value ? pinned.value : hovering.value || pinned.value)
+const selected = computed(() => captureMode.value ? pinned.value : hovering.value || pinned.value || liveEvent.value)
+const focused = computed(() => pinned.value || liveEvent.value)
 const map = ref(null)
 const captureSnapshot = ref(null)
 const snapshot = computed(() => !loading.value && !error.value && pinned.value?.id === routeEventId.value ? captureSnapshot.value : null)
@@ -32,6 +37,9 @@ const tableSection = ref(null)
 const activeNav = ref('map')
 let requestId = 0
 let selectionRequestId = 0
+let refreshInFlight = false
+let refreshTimer
+const liveTracker = createEarthquakeTracker()
 const events = computed(() => (payload.value?.events || []).filter(event =>
   (minimum.value === 0 || event.magnitude != null && event.magnitude >= minimum.value) && matchesEarthquake(event, search.value, prefecture.value)))
 const aggregate = computed(() => aggregatePrefectures(events.value))
@@ -51,6 +59,8 @@ async function loadEvents() {
   error.value = ''
   hovering.value = null
   pinned.value = null
+  liveEvent.value = null
+  liveAlert.value = null
   payload.value = null
   try {
     const response = await fetch(`/api/earthquakes?days=${days.value}`)
@@ -58,6 +68,8 @@ async function loadEvents() {
     const data = await response.json()
     if (id !== requestId) return
     payload.value = data
+    liveTracker.reset(data.events)
+    liveError.value = ''
     const segments = window.location.pathname.split('/').filter(Boolean)
     if (segments.length > 1) throw new Error('Invalid earthquake link.')
     if (segments.length) {
@@ -80,9 +92,39 @@ async function loadEvents() {
     }
   } finally { if (id === requestId) loading.value = false }
 }
+async function refreshEvents() {
+  if (refreshInFlight || loading.value || !payload.value || window.location.pathname !== '/') return
+  refreshInFlight = true
+  const id = requestId
+  try {
+    const response = await fetch(`/api/earthquakes?days=${days.value}`, { cache: 'no-store' })
+    if (!response.ok) throw new Error(`Earthquake refresh failed (${response.status}).`)
+    const data = await response.json()
+    if (id !== requestId || window.location.pathname !== '/') return
+    const added = liveTracker.update(data.events)
+    payload.value = data
+    liveError.value = ''
+    if (added.length) {
+      hovering.value = null
+      liveEvent.value = added[0]
+      liveAlert.value = { event: added[0], count: added.length }
+    } else if (liveEvent.value) {
+      const updated = data.events.find(event => event.id === liveEvent.value.id)
+      if (updated && JSON.stringify(updated) !== JSON.stringify(liveEvent.value)) {
+        liveEvent.value = updated
+        if (liveAlert.value?.event.id === updated.id) liveAlert.value = { ...liveAlert.value, event: updated }
+      }
+    }
+  } catch (cause) {
+    if (id === requestId && window.location.pathname === '/') {
+      liveError.value = `${cause.message} Live refresh will retry automatically.`
+    }
+  } finally { refreshInFlight = false }
+}
 function togglePin(event) {
   invalidateCapture()
   error.value = ''
+  liveAlert.value = null
   if (pinned.value?.id === event.id) clearSelection()
   else {
     ++selectionRequestId
@@ -93,6 +135,7 @@ function togglePin(event) {
       return
     }
     hovering.value = null
+    liveEvent.value = null
     pinned.value = event
     updateUrl(`/${encodeURIComponent(event.id)}`)
   }
@@ -108,6 +151,7 @@ function updateUrl(path) {
     window.history.pushState(null, '', path)
     trackAnalyticsPage()
   }
+  if (path !== '/') liveError.value = ''
 }
 function handlePopState() { trackAnalyticsPage(); loadEvents() }
 function invalidateCapture() {
@@ -119,6 +163,7 @@ function clearSelection() {
   ++selectionRequestId
   hovering.value = null
   pinned.value = null
+  liveEvent.value = null
   updateUrl('/')
 }
 watch(days, () => { clearSelection(); loadEvents() })
@@ -126,8 +171,12 @@ watch([search, prefecture, minimum], clearSelection)
 onMounted(() => {
   window.addEventListener('popstate', handlePopState)
   loadEvents()
+  refreshTimer = window.setInterval(refreshEvents, 30000)
 })
-onUnmounted(() => window.removeEventListener('popstate', handlePopState))
+onUnmounted(() => {
+  window.removeEventListener('popstate', handlePopState)
+  window.clearInterval(refreshTimer)
+})
 </script>
 
 <template>
@@ -150,6 +199,7 @@ onUnmounted(() => window.removeEventListener('popstate', handlePopState))
       <main>
         <section id="atlas" class="atlas-section">
           <div v-if="error" class="data-error" role="alert"><span>{{ error }}</span><v-btn variant="outlined" size="small" @click="loadEvents">Retry</v-btn></div>
+          <div v-if="liveError" class="data-error" role="status"><span>{{ liveError }}</span><v-btn variant="outlined" size="small" @click="refreshEvents">Retry</v-btn></div>
           <div class="workspace-grid" :aria-busy="loading">
             <div class="map-panel">
               <div class="map-title section-title"><h1>Japan earthquakes <span lang="ja">日本の地震</span></h1></div>
@@ -162,7 +212,13 @@ onUnmounted(() => window.removeEventListener('popstate', handlePopState))
                 <div><span class="stat-value"><span class="magnitude-prefix">M</span>{{ loading ? '—' : strongest }}</span><span class="stat-label">Largest magnitude</span></div>
                 <div><span class="stat-value">{{ loading ? '—' : Object.keys(aggregate).length }}<span class="stat-unit">/ 47</span></span><span class="stat-label">Prefectures affected</span></div>
               </div>
-              <JapanMap ref="map" :events="events" :selected="selected" :focused="pinned" :loading="loading" :motion="motion" :labels="labels" :capture="captureMode" :snapshot="snapshot" @select="togglePin" />
+              <JapanMap ref="map" :events="events" :selected="selected" :focused="focused" :loading="loading" :motion="motion" :labels="labels" :capture="captureMode" :snapshot="snapshot" @select="togglePin" />
+              <div v-if="liveAlert" class="live-alert" role="status">
+                <div><strong>{{ payload?.demo ? 'New demo event' : 'New earthquake' }}</strong><span v-if="liveAlert.count > 1"> · {{ liveAlert.count }} new events</span></div>
+                <div>{{ liveAlert.event.location }} · M{{ liveAlert.event.magnitude == null ? '—' : liveAlert.event.magnitude.toFixed(1) }}</div>
+                <time :datetime="liveAlert.event.occurred_at">{{ eventDateFormatter.format(new Date(liveAlert.event.occurred_at)) }} · {{ timeFormatter.format(new Date(liveAlert.event.occurred_at)) }} JST</time>
+                <button aria-label="Dismiss earthquake alert" @click="liveAlert = null">×</button>
+              </div>
               <div v-if="loading" class="map-loading" role="status"><v-progress-circular indeterminate size="24" width="2" color="primary" /><span>Loading earthquakes…</span></div>
               <div class="map-bottomline"><div class="intensity-legend"><span>JMA INTENSITY</span><span v-for="rank in [1, 2, 3, 4, 5, 7, 9]" :key="rank" class="legend-item"><i :style="{ background: intensityColor(rank) }" />{{ labels[rank] }}</span></div><button class="motion-button" :aria-pressed="captureMode || motion" :disabled="captureMode" @click="motion = !motion"><span>{{ captureMode || motion ? 'Ⅱ' : '▷' }}</span> {{ captureMode ? 'Capture motion enabled' : motion ? 'Pause motion' : 'Enable motion' }}</button></div>
             </div>
@@ -220,7 +276,7 @@ onUnmounted(() => window.removeEventListener('popstate', handlePopState))
           <h3>Explore an individual tremor.</h3>
           <p>Prefectures with observations shake by default, using their highest intensity in the selected window. Hover or keyboard-focus an event to preview it, or click an event or epicenter to pin it. Use “Pause motion” for a still view. Your system's reduced-motion preference is also respected.</p>
           <h3>Data & boundaries</h3>
-          <p>{{ payload?.demo ? 'This installation uses synthetic demonstration earthquakes in a local SQLite database. Dates are generated when the demo database is first created. These are not real earthquake reports.' : 'This installation reads a local SQLite earthquake archive through a Node.js API. The time windows end at the time of each request.' }} All displayed times are Japan Standard Time. No automatic live refresh is implied.</p>
+          <p>{{ payload?.demo ? 'This installation uses synthetic demonstration earthquakes in a local SQLite database. Dates are generated when the demo database is first created. These are not real earthquake reports.' : 'This installation reads a local SQLite earthquake archive through a Node.js API. The time windows end at the time of each request.' }} All displayed times are Japan Standard Time. The atlas checks for new records every 30 seconds, but is not an early-warning service. Automatic refresh pauses on event links.</p>
           <p>Administrative geometry: MLIT National Land Numerical Information, simplified by SmartNews Media Research Institute. The Okinawa inset shows the main island region; remote islands are omitted from this display. Borders are for visualization, not legal or navigational use.</p>
           <p>JMA scale: 1, 2, 3, 4, 5−, 5+, 6−, 6+, 7. Missing observations are shown as unknown, never as measured zero.</p>
           <h3>Contact & social feed</h3>
@@ -246,4 +302,7 @@ onUnmounted(() => window.removeEventListener('popstate', handlePopState))
 
 <style scoped>
 .cookie-settings{font-size:12px;min-height:44px;text-decoration:underline;white-space:nowrap;color:#59644f}
+.live-alert{position:absolute;z-index:4;top:150px;right:16px;max-width:min(310px,calc(100% - 32px));padding:12px 38px 12px 14px;background:#fcfbf7f5;border:1px solid #d6d9cd;border-left:3px solid #c84332;border-radius:4px;box-shadow:0 3px 14px #293d2420;color:#4f5c46;font-size:12px;line-height:1.6}
+.live-alert strong{color:#a63f30}.live-alert time,.live-alert div:first-child span{font-size:10px;color:#7a8471}
+.live-alert button{position:absolute;right:8px;top:4px;min-width:28px;min-height:32px;font-size:20px;color:#79856c}
 </style>
