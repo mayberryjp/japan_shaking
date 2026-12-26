@@ -58,8 +58,8 @@
   .history-heading{padding:20px 23px}
 }
 
-.main-nav button{font-size:14px;color:#465246}
-.main-nav button span,.section-title h1 span,.history-heading h2 span{font-size:12px;color:#586454}
+.main-nav button,.main-nav .affiliate-nav{font-size:14px;color:#465246}
+.main-nav button span,.main-nav .affiliate-nav span,.section-title h1 span,.history-heading h2 span{font-size:12px;color:#586454}
 .section-title h1,.history-heading h2{font-size:19px}
 .period-control>span,.map-heading,.map-range,.demo-label{font-size:11px;color:#46564a;letter-spacing:.5px}
 .period-control .v-btn{font-size:13px;color:#465246}
@@ -98,7 +98,8 @@
 .city-en,.inset-label,.compass text,.scale text{font-size:10px;fill:#4a5d4b}
 @media(max-width:740px){
   .main-nav{gap:12px}
-  .main-nav button{font-size:12px}
+  .main-nav button,.main-nav .affiliate-nav{font-size:12px}
+  .main-nav .affiliate-nav span{display:none}
   .section-title h1{font-size:18px}
   .section-title h1 span{font-size:12px}
   .period-control .v-btn{font-size:12px}
