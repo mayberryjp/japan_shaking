@@ -7,7 +7,7 @@ import { trackAnalyticsPage } from './analytics'
 import { createEarthquakeTracker } from './live'
 import { aggregatePrefectures, approximateIntensityLabels, createEventSnapshot, dateFormatter, eventDateFormatter, timeFormatter, intensityColor, intensityLabels, matchesEarthquake, prefectureNames } from './utils'
 
-const days = ref(365)
+const days = ref(30)
 const payload = ref(null)
 const loading = ref(true)
 const error = ref('')
