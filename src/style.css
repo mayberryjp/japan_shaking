@@ -57,3 +57,67 @@
   .section-title h1 span{font-size:10px}
   .history-heading{padding:20px 23px}
 }
+
+.main-nav button{font-size:14px;color:#465246}
+.main-nav button span,.section-title h1 span,.history-heading h2 span{font-size:12px;color:#586454}
+.section-title h1,.history-heading h2{font-size:19px}
+.period-control>span,.map-heading,.map-range,.demo-label{font-size:11px;color:#46564a;letter-spacing:.5px}
+.period-control .v-btn{font-size:13px;color:#465246}
+.period-control .v-btn--active{color:#95392d}
+.stat-label,.stat-unit,.magnitude-prefix{font-size:12px;color:#4d5e4d}
+.map-coordinate,.map-coordinate span{font-size:11px;color:#4d5e4d;letter-spacing:.6px}
+.intensity-legend{flex-wrap:wrap}
+.intensity-legend>span:first-child,.legend-item,.motion-button{font-size:12px;color:#465746;letter-spacing:.2px}
+.preview-notice{font-size:12px;color:#354435}
+.history-heading h2 span{font-size:12px}
+.log-count{font-size:12px;color:#4e5c4a}
+.search-row{height:42px}
+.search-row input{font-size:14px;color:#303d30}
+.search-row input::placeholder{color:#596958;opacity:1}
+.search-row select{font-size:13px;min-width:70px;color:#344434}
+.table-hint{font-size:12px;color:#556452}
+.event-table th{font-size:11px;letter-spacing:.5px;color:#50604d;font-weight:600}
+.event-date,.event-date>span,.event-ja{font-size:12px;color:#566650}
+.event-date .pinned-label{font-size:11px;color:#96392e}
+.event-name{font-size:14px;color:#303c30}
+.event-mag{font-size:16px;color:#354435}
+.intensity-badge{font-size:14px;color:color-mix(in srgb,var(--intensity-color) 35%,#1e2b27)}
+.table-footer,.table-footer>span:last-child{font-size:11px;letter-spacing:.3px;color:#566650}
+.detail-eyebrow,.detail-eyebrow button,.detail-metrics>div>span{font-size:11px;color:#4e5e49}
+.detail-eyebrow button{color:#96392e}
+.event-detail>p,.detail-time,.detail-metrics small,.coordinates,.coordinates span{font-size:12px;color:#52624c}
+.detail-metrics strong{color:#3f503c}
+.site-footer{font-size:11px;letter-spacing:.3px;color:#52614e}
+.about-card .v-card-text{font-size:15px;color:#455442}
+.about-card .v-card-title span{color:#586454}
+.tooltip-caption,.tooltip-event>span,.tooltip-event small,.tooltip-footer,.tooltip-footer>span:first-child,.tooltip-empty,.tooltip-heading>div>span{font-size:12px;color:#53634f}
+.tooltip-heading .tooltip-intensity>span,.tooltip-intensity b{color:color-mix(in srgb,var(--tooltip-accent) 35%,#1e2b27)}
+.tooltip-heading .tooltip-intensity>span{font-size:10px}
+.tooltip-event time{font-size:12px}
+.city-ja{font-size:13px;fill:#344438}
+.city-en,.inset-label,.compass text,.scale text{font-size:10px;fill:#4a5d4b}
+@media(max-width:740px){
+  .main-nav{gap:12px}
+  .main-nav button{font-size:12px}
+  .section-title h1{font-size:18px}
+  .section-title h1 span{font-size:12px}
+  .period-control .v-btn{font-size:12px}
+  .map-heading,.map-heading .map-range,.demo-label{font-size:10px}
+  .map-topline{flex-wrap:wrap}
+  .map-stat-row{gap:20px}
+  .stat-label,.stat-unit{font-size:11px}
+  .map-bottomline{flex-wrap:wrap}
+  .intensity-legend{gap:8px}
+  .intensity-legend>span:first-child,.legend-item,.motion-button{font-size:11px}
+  .map-coordinate,.map-coordinate span{font-size:10px}
+  .preview-notice{font-size:10px;max-width:70%;white-space:normal;text-align:center}
+  .search-row input{font-size:16px}
+  .event-table th{font-size:11px}
+  .event-date,.event-ja{font-size:12px}
+  .event-name{font-size:14px}
+}
+@media(max-width:400px){
+  .site-header{height:auto;flex-wrap:wrap;gap:0;padding-top:8px}
+  .brand{min-height:40px}
+  .main-nav{width:100%;height:44px;justify-content:space-between}
+}

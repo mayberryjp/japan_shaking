@@ -52,9 +52,9 @@ onMounted(() => {
 .cookie-banner{position:fixed;z-index:10;bottom:16px;left:16px;right:16px;max-width:960px;margin:auto;padding:52px 20px 20px;background:#fcfbf7;border:1px solid #d1d6ca;border-radius:7px;box-shadow:0 4px 24px #2c342e26;display:flex;align-items:center;gap:24px;max-height:calc(100dvh - 32px);overflow:auto}
 .cookie-close{position:absolute;top:4px;right:4px;width:44px;height:44px;font-size:26px;line-height:1;color:#59644f;border-radius:4px}
 .cookie-close:hover{background:#f0f1e7}
-.cookie-copy{flex:1;min-width:0;color:#59644f}
+.cookie-copy{flex:1;min-width:0;color:#455442}
 .cookie-copy h2{font-size:16px;color:#2c342e;margin-bottom:8px}
-.cookie-copy p{font-size:12px;line-height:1.7;margin-top:6px}
+.cookie-copy p{font-size:14px;line-height:1.7;margin-top:6px}
 .cookie-copy [role=alert]{color:#9c3d2d}
 .cookie-actions{display:flex;flex-direction:column;gap:10px}
 .cookie-actions .v-btn{text-transform:none;letter-spacing:0}
