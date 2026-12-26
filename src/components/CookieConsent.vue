@@ -35,6 +35,7 @@ onMounted(() => {
     <div class="cookie-copy">
       <h2 id="cookie-title">Analytics cookies</h2>
       <p>With your permission, YURE uses Google Analytics to measure visits and page views. Google receives usage data and stores analytics cookies in your browser. Analytics stays off unless you accept; the atlas works either way.</p>
+      <p>Affiliate images are loaded from Rakuten independently of this analytics choice. Affiliate links may earn YURE a commission.</p>
       <p>We remember your choice on this device for 180 days using local storage. Change it anytime through Cookie settings in the footer.
         <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">How Google uses this data</a>
       </p>

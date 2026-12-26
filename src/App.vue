@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import JapanMap from './components/JapanMap.vue'
 import CookieConsent from './components/CookieConsent.vue'
+import AffiliateAd from './components/AffiliateAd.vue'
 import { trackAnalyticsPage } from './analytics'
 import { createEarthquakeTracker } from './live'
 import { aggregatePrefectures, approximateIntensityLabels, createEventSnapshot, dateFormatter, eventDateFormatter, timeFormatter, intensityColor, intensityLabels, matchesEarthquake, prefectureNames } from './utils'
@@ -193,6 +194,7 @@ onUnmounted(() => {
           <button :class="{ active: activeNav === 'archive' }" @click="navigate('archive')">History <span>記録</span></button>
           <button @click="about = true">About <span>概要</span></button>
           <button aria-haspopup="dialog" @click="contact = true">Contact <span lang="ja">お問い合わせ</span></button>
+          <a class="affiliate-nav" href="https://hb.afl.rakuten.co.jp/hgc/5b867c51.6c760c01.5b867c52.ab207a1d/?pc=http%3A%2F%2Fwww.rakuten.co.jp%2Fat-rescue%2F&amp;link_type=text&amp;ut=eyJwYWdlIjoic2hvcCIsInR5cGUiOiJ0ZXh0IiwiY29sIjoxLCJjYXQiOjEsImJhbiI6Im5hbWUiLCJhbXAiOmZhbHNlfQ%3D%3D" target="_blank" rel="nofollow sponsored noopener">Disaster preparedness supplies <small>Ad</small></a>
         </nav>
       </header>
 
@@ -262,6 +264,7 @@ onUnmounted(() => {
               </div>
             </aside>
           </div>
+          <div class="affiliate-placement"><AffiliateAd /></div>
         </section>
       </main>
       <footer class="site-footer"><span>Colors: maximum JMA intensity<template v-if="payload?.demo"> · Synthetic demo data — not a live feed</template></span><span>MAP: <a href="https://nlftp.mlit.go.jp/ksj/" target="_blank" rel="noreferrer">MLIT NATIONAL LAND NUMERICAL INFORMATION</a> · VIA SMARTNEWS</span><button class="cookie-settings" @click="cookieSettings = true">Cookie settings</button><span>{{ latestTime }} JST</span></footer>
@@ -305,4 +308,18 @@ onUnmounted(() => {
 .live-alert{position:absolute;z-index:4;top:150px;right:16px;max-width:min(310px,calc(100% - 32px));padding:12px 38px 12px 14px;background:#fcfbf7f5;border:1px solid #d6d9cd;border-left:3px solid #c84332;border-radius:4px;box-shadow:0 3px 14px #293d2420;color:#4f5c46;font-size:12px;line-height:1.6}
 .live-alert strong{color:#a63f30}.live-alert time,.live-alert div:first-child span{font-size:10px;color:#7a8471}
 .live-alert button{position:absolute;right:8px;top:4px;min-width:28px;min-height:32px;font-size:20px;color:#79856c}
+.affiliate-nav{display:flex;align-items:center;gap:5px;color:#465246;font-size:12px;text-decoration:none;white-space:nowrap}
+.affiliate-nav:hover{text-decoration:underline}
+.affiliate-nav small{font-size:10px;color:#586454}
+.affiliate-placement{display:grid;grid-template-columns:minmax(0,1fr) 370px;padding-top:20px}
+.affiliate-placement>*{grid-column:2}
+@media(max-width:1200px){.affiliate-placement{grid-template-columns:minmax(0,1fr) 330px}}
+@media(max-width:1050px){
+  .site-header{height:auto;flex-wrap:wrap;gap:0;padding-top:8px}
+  .brand{min-height:40px}
+  .main-nav{width:100%;height:auto;min-height:44px;flex-wrap:wrap;justify-content:space-between;column-gap:12px;row-gap:0}
+  .main-nav button,.affiliate-nav{min-height:44px}
+}
+@media(max-width:950px){.affiliate-placement{grid-template-columns:minmax(0,1fr) 305px}}
+@media(max-width:740px){.affiliate-placement{grid-template-columns:minmax(0,1fr)}.affiliate-placement>*{grid-column:1}}
 </style>
