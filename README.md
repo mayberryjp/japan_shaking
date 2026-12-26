@@ -28,6 +28,18 @@ npm test
 
 One multi-stage image serves both the compiled frontend and the SQLite API. The build runs tests before compiling. The runtime runs as the non-root `node` user, includes a database health check, and listens on port 3001. Images do not contain your local database, `.env`, or credentials.
 
+### Docker Compose
+
+On a Linux Docker host with the database at `/docker/earthquake_mqtt_receiver/earthquake.db`:
+
+```sh
+docker compose up --build -d
+```
+
+Open http://127.0.0.1:3002 on the Docker host. The Compose file mounts the database directory read-only, including any SQLite WAL sidecars. The directory, database, and any sidecars must be readable by container UID 1000; SQLite's read-only WAL requirements also apply. The database must match the schema described under **Connecting your SQLite archive**. Use `docker compose logs japan-shaking` to check startup errors and `docker compose down` to stop the service.
+
+### Docker CLI
+
 Build and run locally:
 
 ```powershell

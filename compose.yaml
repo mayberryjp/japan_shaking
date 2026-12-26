@@ -1,0 +1,15 @@
+services:
+  japan-shaking:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3002:3001"
+    environment:
+      DB_PATH: /archive/earthquake.db
+    volumes:
+      - type: bind
+        source: /docker/earthquake_mqtt_receiver
+        target: /archive
+        read_only: true
+        bind:
+          create_host_path: false
