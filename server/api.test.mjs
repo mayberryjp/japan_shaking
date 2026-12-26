@@ -180,4 +180,8 @@ test('search finds affected prefectures even when absent from the epicenter name
   }
   assert.equal(matchesEarthquake(event, 'Miyagi'), false)
   assert.equal(matchesEarthquake({ ...event, observations: [] }, 'Tokyo'), false)
+  assert.equal(matchesEarthquake(event, '', '東京都'), true)
+  assert.equal(matchesEarthquake(event, 'Offshore', '兵庫県'), true)
+  assert.equal(matchesEarthquake(event, 'Offshore', '宮城県'), false)
+  assert.equal(matchesEarthquake(event, 'Miyagi', '東京都'), false)
 })

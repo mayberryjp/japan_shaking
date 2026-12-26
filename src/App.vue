@@ -3,9 +3,9 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import JapanMap from './components/JapanMap.vue'
 import CookieConsent from './components/CookieConsent.vue'
 import { trackAnalyticsPage } from './analytics'
-import { aggregatePrefectures, approximateIntensityLabels, createEventSnapshot, dateFormatter, eventDateFormatter, timeFormatter, intensityColor, intensityLabels, matchesEarthquake } from './utils'
+import { aggregatePrefectures, approximateIntensityLabels, createEventSnapshot, dateFormatter, eventDateFormatter, timeFormatter, intensityColor, intensityLabels, matchesEarthquake, prefectureNames } from './utils'
 
-const days = ref(7)
+const days = ref(365)
 const payload = ref(null)
 const loading = ref(true)
 const error = ref('')
@@ -26,13 +26,14 @@ const contactLinks = [
   { label: 'Twitter / X', text: '@yurefyi', href: 'https://twitter.com/yurefyi', external: true },
 ]
 const search = ref('')
+const prefecture = ref('')
 const minimum = ref(0)
 const tableSection = ref(null)
 const activeNav = ref('map')
 let requestId = 0
 let selectionRequestId = 0
 const events = computed(() => (payload.value?.events || []).filter(event =>
-  (minimum.value === 0 || event.magnitude != null && event.magnitude >= minimum.value) && matchesEarthquake(event, search.value)))
+  (minimum.value === 0 || event.magnitude != null && event.magnitude >= minimum.value) && matchesEarthquake(event, search.value, prefecture.value)))
 const aggregate = computed(() => aggregatePrefectures(events.value))
 const strongest = computed(() => {
   const magnitudes = events.value.map(event => event.magnitude).filter(value => value != null)
@@ -121,7 +122,7 @@ function clearSelection() {
   updateUrl('/')
 }
 watch(days, () => { clearSelection(); loadEvents() })
-watch([search, minimum], clearSelection)
+watch([search, prefecture, minimum], clearSelection)
 onMounted(() => {
   window.addEventListener('popstate', handlePopState)
   loadEvents()
@@ -148,14 +149,10 @@ onUnmounted(() => window.removeEventListener('popstate', handlePopState))
 
       <main>
         <section id="atlas" class="atlas-section">
-          <div class="section-toolbar">
-            <div class="section-title"><h1>Japan earthquakes <span lang="ja">日本の地震</span></h1></div>
-            <div class="period-control"><span>TIME WINDOW</span><v-btn-toggle v-model="days" mandatory color="primary" variant="text" aria-label="Earthquake time window"><v-btn v-for="period in [1, 7, 30, 365]" :key="period" :value="period" size="small">{{ period === 1 ? '24 hours' : `${period} days` }}</v-btn></v-btn-toggle></div>
-          </div>
-
           <div v-if="error" class="data-error" role="alert"><span>{{ error }}</span><v-btn variant="outlined" size="small" @click="loadEvents">Retry</v-btn></div>
           <div class="workspace-grid" :aria-busy="loading">
             <div class="map-panel">
+              <div class="map-title section-title"><h1>Japan earthquakes <span lang="ja">日本の地震</span></h1></div>
               <div class="map-topline">
                 <div class="map-heading"><span class="live-dot" /><strong>{{ selected ? 'EARTHQUAKE REPLAY' : 'SEISMIC ACTIVITY' }}</strong><span class="map-range">{{ selected ? dateFormatter.format(new Date(selected.occurred_at)) : `PAST ${days === 1 ? '24 HOURS' : `${days} DAYS`}` }}</span></div>
                 <span v-if="payload?.demo || loading || error" class="demo-label">{{ payload?.demo ? 'DEMONSTRATION DATA' : loading ? 'CONNECTING…' : 'DATA UNAVAILABLE' }}</span>
@@ -172,7 +169,12 @@ onUnmounted(() => window.removeEventListener('popstate', handlePopState))
 
             <aside ref="tableSection" class="history-panel" aria-label="Earthquake history">
               <div class="history-heading"><h2>Earthquake history <span lang="ja">地震記録</span></h2><span class="log-count">{{ events.length }}</span></div>
-              <div class="search-row"><span aria-hidden="true">⌕</span><input v-model="search" aria-label="Search locations or affected prefectures" placeholder="Place or prefecture · 東京 / Tokyo" /><select v-model.number="minimum" aria-label="Minimum magnitude"><option :value="0">All M</option><option :value="3">M 3+</option><option :value="4">M 4+</option><option :value="5">M 5+</option><option :value="6">M 6+</option></select></div>
+              <div class="history-filters">
+                <label class="filter-row"><span>Prefecture</span><select v-model="prefecture" aria-label="Affected prefecture"><option value="">All prefectures</option><option v-for="(english, japanese) in prefectureNames" :key="japanese" :value="japanese">{{ english }} · {{ japanese }}</option></select></label>
+                <label class="filter-row"><span>Magnitude</span><select v-model.number="minimum" aria-label="Minimum magnitude"><option :value="0">All magnitudes</option><option :value="3">M 3+</option><option :value="4">M 4+</option><option :value="5">M 5+</option><option :value="6">M 6+</option></select></label>
+                <label class="filter-row"><span>Time window</span><select v-model.number="days" aria-label="Earthquake time window"><option v-for="period in [1, 7, 30, 365]" :key="period" :value="period">{{ period === 1 ? '24 hours' : `${period} days` }}</option></select></label>
+              </div>
+              <div class="search-row"><span aria-hidden="true">⌕</span><input v-model="search" aria-label="Search locations or affected prefectures" placeholder="Place or prefecture · 東京 / Tokyo" /></div>
               <div class="table-hint">Hover to preview · Click to pin</div>
               <div class="event-table-scroll">
                 <table class="event-table"><thead><tr><th>TIME / EPICENTER</th><th>MAG.</th><th>JMA</th></tr></thead>
@@ -189,7 +191,7 @@ onUnmounted(() => window.removeEventListener('popstate', handlePopState))
                   </tbody>
                 </table>
                 <div v-if="loading" class="empty-state">Loading earthquake records…</div>
-                <div v-else-if="!events.length" class="empty-state">{{ error ? 'Records unavailable. Retry the request above.' : 'No earthquakes match this window and filters.' }}<button v-if="search || minimum" @click="search = ''; minimum = 0">Clear filters ↗</button></div>
+                <div v-else-if="!events.length" class="empty-state">{{ error ? 'Records unavailable. Retry the request above.' : 'No earthquakes match this window and filters.' }}<button v-if="search || prefecture || minimum" @click="search = ''; prefecture = ''; minimum = 0">Clear filters ↗</button></div>
               </div>
               <div class="table-footer"><span>{{ events.length }} events in this window</span><span>ALL TIMES JST <span class="tiny-clock">◷</span></span></div>
               <div class="event-detail">
@@ -216,7 +218,7 @@ onUnmounted(() => window.removeEventListener('popstate', handlePopState))
           <h3>Magnitude is not intensity.</h3>
           <p>Magnitude describes an earthquake's size. JMA intensity describes shaking observed at a location. Colors show each prefecture's highest recorded intensity; halos highlight activity. Blue is lower intensity, red is higher.</p>
           <h3>Explore an individual tremor.</h3>
-          <p>Hover or keyboard-focus an event to preview it. Click an event or epicenter to pin it. Only prefectures with observations shake, with motion scaled by their own intensity. Use “Pause motion” for a still view. Your system's reduced-motion preference is also respected.</p>
+          <p>Prefectures with observations shake by default, using their highest intensity in the selected window. Hover or keyboard-focus an event to preview it, or click an event or epicenter to pin it. Use “Pause motion” for a still view. Your system's reduced-motion preference is also respected.</p>
           <h3>Data & boundaries</h3>
           <p>{{ payload?.demo ? 'This installation uses synthetic demonstration earthquakes in a local SQLite database. Dates are generated when the demo database is first created. These are not real earthquake reports.' : 'This installation reads a local SQLite earthquake archive through a Node.js API. The time windows end at the time of each request.' }} All displayed times are Japan Standard Time. No automatic live refresh is implied.</p>
           <p>Administrative geometry: MLIT National Land Numerical Information, simplified by SmartNews Media Research Institute. The Okinawa inset shows the main island region; remote islands are omitted from this display. Borders are for visualization, not legal or navigational use.</p>

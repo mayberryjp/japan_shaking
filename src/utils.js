@@ -28,7 +28,8 @@ export const prefectureNames = {
 function normalizeSearch(value) {
   return value.normalize('NFKC').normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').toLowerCase().trim()
 }
-export function matchesEarthquake(event, query) {
+export function matchesEarthquake(event, query, prefecture = '') {
+  if (prefecture && !event.observations.some(observation => observation.prefecture === prefecture)) return false
   const search = normalizeSearch(query).replace(/\s+prefecture$/, '')
   const places = [event.location, event.location_ja]
   for (const { prefecture } of event.observations) places.push(prefecture, prefectureNames[prefecture] || '')

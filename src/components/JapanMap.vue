@@ -257,7 +257,7 @@ onUnmounted(invalidateSnapshot)
             <path v-if="activity[feature.properties.N03_001]" :d="featurePath(feature)"
               :fill="intensityColor(activity[feature.properties.N03_001].intensity)" class="prefecture-halo" filter="url(#halo)" />
             <path :d="featurePath(feature)" class="prefecture"
-              :class="{ shaking: selected && activity[feature.properties.N03_001], 'is-active': activity[feature.properties.N03_001] }"
+              :class="{ shaking: activity[feature.properties.N03_001], 'is-active': activity[feature.properties.N03_001] }"
               :style="{ '--shake': `${.35 + (activity[feature.properties.N03_001]?.intensity || 0) * .55}px`, '--speed': `${.31 - (activity[feature.properties.N03_001]?.intensity || 0) * .02}s` }"
               :fill="activity[feature.properties.N03_001] ? intensityColor(activity[feature.properties.N03_001].intensity) : '#dedfd2'"
               :aria-label="`${feature.properties.N03_001} · Maximum JMA intensity ${labels[activity[feature.properties.N03_001]?.intensity || 0]}`"
