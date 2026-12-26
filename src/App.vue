@@ -96,7 +96,6 @@ onMounted(loadEvents)
               <JapanMap :events="events" :selected="selected" :loading="loading" :motion="motion" :labels="labels" @select="togglePin" />
               <div v-if="loading" class="map-loading" role="status"><v-progress-circular indeterminate size="24" width="2" color="primary" /><span>Loading earthquakes…</span></div>
               <div class="map-bottomline"><div class="intensity-legend"><span>JMA INTENSITY</span><span v-for="rank in [1, 2, 3, 4, 5, 7, 9]" :key="rank" class="legend-item"><i :style="{ background: intensityColor(rank) }" />{{ labels[rank] }}</span></div><button class="motion-button" :aria-pressed="motion" @click="motion = !motion"><span>{{ motion ? 'Ⅱ' : '▷' }}</span> {{ motion ? 'Pause motion' : 'Enable motion' }}</button></div>
-              <p v-if="payload?.intensity_ambiguous">The receiver does not distinguish lower and upper intensity 5 or 6.</p>
             </div>
 
             <aside ref="tableSection" class="history-panel" aria-label="Earthquake history">
