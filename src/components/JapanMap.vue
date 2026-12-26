@@ -14,7 +14,7 @@ const hovered = ref(null)
 const stage = ref(null)
 const tooltip = ref(null)
 const tooltipPosition = ref({ left: '12px', top: '12px' })
-const overview = { zoom: 1.9, pan: { x: 17.4, y: -3.34 } }
+const overview = { zoom: 1, pan: { x: 0, y: 0 } }
 const zoom = ref(overview.zoom)
 const pan = ref({ ...overview.pan })
 let drag = null
@@ -128,7 +128,7 @@ function focusEvent() {
     bounds.push([[x - 60, y - 60], [x + 60, y + 60]])
   }
   const view = fitMapBounds(bounds)
-  zoom.value = Math.max(1, view.zoom * .75)
+  zoom.value = Math.max(1, view.zoom * .55)
   const ratio = zoom.value / view.zoom
   pan.value = { x: view.pan.x * ratio, y: view.pan.y * ratio }
 }
