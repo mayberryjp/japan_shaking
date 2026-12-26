@@ -36,7 +36,7 @@ On a Linux Docker host with the database at `/docker/earthquake_mqtt_receiver/ea
 docker compose up --build -d
 ```
 
-Open http://127.0.0.1:3002 on the Docker host. The Compose file mounts the database directory read-only, including any SQLite WAL sidecars. The directory, database, and any sidecars must be readable by container UID 1000; SQLite's read-only WAL requirements also apply. The database must match the schema described under **Connecting your SQLite archive**. Use `docker compose logs japan-shaking` to check startup errors and `docker compose down` to stop the service.
+Open http://127.0.0.1:3002 on the Docker host. The Compose file mounts the database directory read-only, including any SQLite WAL sidecars. The directory, database, and any sidecars must be readable by container UID 1000; SQLite's read-only WAL requirements also apply. The database must use the receiver schema or the schema described under **Connecting your SQLite archive**. Use `docker compose logs japan-shaking` to check startup errors and `docker compose down` to stop the service.
 
 ### Docker CLI
 
@@ -87,7 +87,11 @@ docker run --detach --name japan-shaking --publish 127.0.0.1:3002:3001 --volume 
 
 Demo data is created in `data/demo.sqlite` on the first launch, with event times relative to that launch. It persists across restarts. To regenerate dates, stop the API, delete only `data/demo.sqlite`, and restart.
 
-Set `DB_PATH` to an existing SQLite file, then restart. External files are opened **read-only**, never seeded or migrated. The API fails explicitly if the schema doesn't match. If your existing table uses different fields, adapt the queries in `server/app.mjs` or provide these tables/views:
+Set `DB_PATH` to an existing SQLite file, then restart. External files are opened **read-only**, never seeded or migrated. The API fails explicitly if the schema doesn't match.
+
+The linked schema produced by [earthquake_mqtt_fetcher](https://github.com/mayberryjp/earthquake_mqtt_fetcher) is supported directly. The latest stored report for each earthquake and prefecture is used. Its parser drops the lower/upper suffix for intensities 5 and 6, so these are displayed as **5** or **6**, not as precise sublevels. Missing magnitude, depth, and coordinates are shown as unavailable; events without an observation time cannot be placed in a time window.
+
+For other databases, provide these tables/views:
 
 ```sql
 CREATE TABLE earthquakes (

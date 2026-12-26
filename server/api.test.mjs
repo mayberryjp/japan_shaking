@@ -1,8 +1,65 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createApp } from './app.mjs'
 import { openDatabase } from './db.mjs'
 import { aggregatePrefectures, matchesEarthquake } from '../src/utils.js'
+
+test('receiver database is read-only and uses latest prefecture reports', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'yure-receiver-'))
+  const path = join(dir, 'earthquake.db')
+  const writer = new DatabaseSync(path)
+  writer.exec(`
+    CREATE TABLE earthquakes (
+      eid TEXT PRIMARY KEY NOT NULL, max_intensity INTEGER, magnitude TEXT, region TEXT,
+      latitude REAL, longitude REAL, source TEXT, observed_at TEXT, reported_at TEXT, created_at TEXT
+    );
+    CREATE TABLE prefecture_observations (
+      id INTEGER PRIMARY KEY, eid TEXT NOT NULL, prefecture TEXT NOT NULL, prefecture_code TEXT,
+      intensity INTEGER, max_intensity INTEGER, magnitude TEXT, region TEXT, source TEXT NOT NULL,
+      observed_at TEXT, reported_at TEXT NOT NULL, created_at TEXT, report_marker TEXT NOT NULL
+    );
+  `)
+  const now = Date.now()
+  const timestamp = new Date(now - 1000).toISOString()
+  writer.prepare('INSERT INTO earthquakes (eid, magnitude, region, observed_at) VALUES (?, ?, ?, ?)').run('event-1', 'unknown', 'Noto', timestamp)
+  const insert = writer.prepare("INSERT INTO prefecture_observations (eid, prefecture, intensity, source, reported_at, report_marker) VALUES (?, ?, ?, 'test', ?, '')")
+  insert.run('event-1', 'Fukushima', 3, '2026-01-01T00:00:00Z')
+  insert.run('event-1', 'Fukushima', 5, '2026-01-02T00:00:00Z')
+  insert.run('event-1', 'Tokyo', 6, '2026-01-02T00:00:00Z')
+  insert.run('event-1', 'Miyagi', 0, '2026-01-02T00:00:00Z')
+  const database = openDatabase(path)
+  assert.equal(database.receiver, true)
+  assert.throws(() => database.db.exec("DELETE FROM earthquakes"), /readonly/i)
+  const server = createApp(database, () => now).listen(0, '127.0.0.1')
+  await new Promise(resolve => server.once('listening', resolve))
+  t.after(() => new Promise(resolve => server.close(() => {
+    database.db.close()
+    writer.close()
+    rmSync(dir, { recursive: true })
+    resolve()
+  })))
+  const url = `http://127.0.0.1:${server.address().port}/api/earthquakes?days=7`
+  const body = await (await fetch(url)).json()
+  assert.equal(body.intensity_ambiguous, true)
+  assert.equal(body.demo, false)
+  assert.equal(body.events.length, 1)
+  assert.equal(body.events[0].id, 'event-1')
+  assert.equal(body.events[0].magnitude, null)
+  assert.equal(body.events[0].latitude, null)
+  assert.equal(body.events[0].depth_km, null)
+  assert.equal(body.events[0].max_intensity, 7)
+  assert.deepEqual(body.events[0].observations, [
+    { prefecture: '福島県', intensity: 5 },
+    { prefecture: '東京都', intensity: 7 },
+  ])
+  insert.run('event-1', 'Tokyo', 7, '2026-01-03T00:00:00Z')
+  const updated = await (await fetch(url)).json()
+  assert.equal(updated.events[0].max_intensity, 9)
+})
 
 test('time windows, observation joins, boundaries, and invalid input', async t => {
   const database = openDatabase(':memory:')

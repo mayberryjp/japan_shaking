@@ -1,4 +1,5 @@
 export const intensityLabels = ['—', '1', '2', '3', '4', '5−', '5+', '6−', '6+', '7']
+export const approximateIntensityLabels = ['—', '1', '2', '3', '4', '5', '5', '6', '6', '7']
 export function intensityColor(rank) {
   if (rank >= 7) return '#a73329'
   if (rank >= 5) return '#d05037'

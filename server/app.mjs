@@ -2,8 +2,69 @@ import express from 'express'
 import { resolve } from 'node:path'
 import { existsSync } from 'node:fs'
 import { prefectures } from './db.mjs'
+import { prefectureNames } from '../src/utils.js'
 
-export function createApp({ db, demo }, clock = () => Date.now()) {
+const receiverPrefectures = new Map(Object.entries(prefectureNames).map(([ja, en]) => [en.toLowerCase(), ja]))
+const receiverIntensity = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 7, 7: 9 }
+
+function readReceiverEvents(db, start, end) {
+  db.exec('BEGIN')
+  try {
+    const events = readReceiverSnapshot(db, start, end)
+    db.exec('COMMIT')
+    return events
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
+}
+
+function readReceiverSnapshot(db, start, end) {
+  const events = db.prepare(`
+    SELECT eid, observed_at, region, latitude, longitude, magnitude
+    FROM earthquakes
+    WHERE julianday(observed_at) >= julianday(?) AND julianday(observed_at) <= julianday(?)
+    ORDER BY julianday(observed_at) DESC, eid DESC
+  `).all(start, end).map(row => {
+    const magnitude = typeof row.magnitude === 'string' && /^[+-]?\d+(?:\.\d+)?$/.test(row.magnitude.trim())
+      ? Number(row.magnitude) : null
+    return {
+      id: row.eid, occurred_at: row.observed_at, location: row.region || 'Unknown location', location_ja: '',
+      latitude: row.latitude, longitude: row.longitude, depth_km: null, magnitude,
+      max_intensity: 0, observations: [],
+    }
+  })
+  const byId = new Map(events.map(event => [event.id, event]))
+  const observations = db.prepare(`
+    WITH latest AS (
+      SELECT o.*, ROW_NUMBER() OVER (
+        PARTITION BY o.eid, o.prefecture
+        ORDER BY julianday(o.reported_at) DESC, o.report_marker DESC, o.id DESC
+      ) AS revision
+      FROM prefecture_observations o JOIN earthquakes e ON e.eid = o.eid
+      WHERE julianday(e.observed_at) >= julianday(?) AND julianday(e.observed_at) <= julianday(?)
+    )
+    SELECT eid, prefecture, intensity FROM latest WHERE revision = 1
+  `).all(start, end)
+  for (const row of observations) {
+    const prefecture = receiverPrefectures.get(row.prefecture.toLowerCase())
+    const intensity = receiverIntensity[row.intensity]
+    if (!prefecture) {
+      console.warn(`Unknown receiver prefecture: ${row.prefecture}`)
+      continue
+    }
+    if (!intensity) {
+      if (row.intensity != null && row.intensity !== 0) console.warn(`Unknown receiver intensity: ${row.intensity}`)
+      continue
+    }
+    const event = byId.get(row.eid)
+    event.observations.push({ prefecture, intensity })
+    event.max_intensity = Math.max(event.max_intensity, intensity)
+  }
+  return events
+}
+
+export function createApp({ db, demo, receiver }, clock = () => Date.now()) {
   const app = express()
   app.disable('x-powered-by')
   app.get('/api/health', (_req, res, next) => {
@@ -20,6 +81,9 @@ export function createApp({ db, demo }, clock = () => Date.now()) {
     try {
       const end = new Date(clock()).toISOString()
       const start = new Date(clock() - days * 86400000).toISOString()
+      if (receiver) {
+        return res.json({ demo, days, start, end, prefectures, intensity_ambiguous: true, events: readReceiverEvents(db, start, end) })
+      }
       const events = db.prepare(`
         SELECT e.*, COALESCE(MAX(o.intensity), 0) AS max_intensity
         FROM earthquakes e LEFT JOIN observations o ON o.earthquake_id = e.id

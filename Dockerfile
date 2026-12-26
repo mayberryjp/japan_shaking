@@ -21,6 +21,7 @@ RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force \
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/public/data/japan.geojson ./public/data/japan.geojson
 COPY --from=build /app/server/app.mjs /app/server/db.mjs /app/server/index.mjs ./server/
+COPY --from=build /app/src/utils.js ./src/utils.js
 
 USER node
 EXPOSE 3001

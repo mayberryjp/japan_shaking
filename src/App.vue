@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import JapanMap from './components/JapanMap.vue'
-import { aggregatePrefectures, dateFormatter, eventDateFormatter, timeFormatter, intensityColor, intensityLabels, matchesEarthquake } from './utils'
+import { aggregatePrefectures, approximateIntensityLabels, dateFormatter, eventDateFormatter, timeFormatter, intensityColor, intensityLabels, matchesEarthquake } from './utils'
 
 const days = ref(7)
 const payload = ref(null)
@@ -18,9 +18,13 @@ const tableSection = ref(null)
 const activeNav = ref('map')
 let requestId = 0
 const events = computed(() => (payload.value?.events || []).filter(event =>
-  event.magnitude >= minimum.value && matchesEarthquake(event, search.value)))
+  (minimum.value === 0 || event.magnitude != null && event.magnitude >= minimum.value) && matchesEarthquake(event, search.value)))
 const aggregate = computed(() => aggregatePrefectures(events.value))
-const strongest = computed(() => events.value.length ? Math.max(...events.value.map(event => event.magnitude)).toFixed(1) : '—')
+const strongest = computed(() => {
+  const magnitudes = events.value.map(event => event.magnitude).filter(value => value != null)
+  return magnitudes.length ? Math.max(...magnitudes).toFixed(1) : '—'
+})
+const labels = computed(() => payload.value?.intensity_ambiguous ? approximateIntensityLabels : intensityLabels)
 const detail = computed(() => selected.value || events.value[0])
 const latestTime = computed(() => payload.value ? timeFormatter.format(new Date(payload.value.end)) : '—')
 async function loadEvents() {
@@ -86,9 +90,10 @@ onMounted(loadEvents)
                 <div><span class="stat-value"><span class="magnitude-prefix">M</span>{{ loading ? '—' : strongest }}</span><span class="stat-label">Largest magnitude</span></div>
                 <div><span class="stat-value">{{ loading ? '—' : Object.keys(aggregate).length }}<span class="stat-unit">/ 47</span></span><span class="stat-label">Prefectures affected</span></div>
               </div>
-              <JapanMap :events="events" :selected="selected" :loading="loading" :motion="motion" @select="togglePin" />
+              <JapanMap :events="events" :selected="selected" :loading="loading" :motion="motion" :labels="labels" @select="togglePin" />
               <div v-if="loading" class="map-loading" role="status"><v-progress-circular indeterminate size="24" width="2" color="primary" /><span>Loading earthquakes…</span></div>
-              <div class="map-bottomline"><div class="intensity-legend"><span>JMA INTENSITY</span><span v-for="rank in [1, 2, 3, 4, 5, 7, 9]" :key="rank" class="legend-item"><i :style="{ background: intensityColor(rank) }" />{{ intensityLabels[rank] }}</span></div><button class="motion-button" :aria-pressed="motion" @click="motion = !motion"><span>{{ motion ? 'Ⅱ' : '▷' }}</span> {{ motion ? 'Pause motion' : 'Enable motion' }}</button></div>
+              <div class="map-bottomline"><div class="intensity-legend"><span>JMA INTENSITY</span><span v-for="rank in [1, 2, 3, 4, 5, 7, 9]" :key="rank" class="legend-item"><i :style="{ background: intensityColor(rank) }" />{{ labels[rank] }}</span></div><button class="motion-button" :aria-pressed="motion" @click="motion = !motion"><span>{{ motion ? 'Ⅱ' : '▷' }}</span> {{ motion ? 'Pause motion' : 'Enable motion' }}</button></div>
+              <p v-if="payload?.intensity_ambiguous">The receiver does not distinguish lower and upper intensity 5 or 6.</p>
             </div>
 
             <aside ref="tableSection" class="history-panel" aria-label="Earthquake history">
@@ -102,10 +107,10 @@ onMounted(loadEvents)
                       @mouseenter="hovering = event">
                       <td><button class="event-select" :aria-pressed="pinned?.id === event.id" @click="togglePin(event)" @focus="hovering = event" @blur="hovering = null" @keydown.esc="clearSelection">
                         <span class="event-date">{{ dateFormatter.format(new Date(event.occurred_at)) }} <span>{{ timeFormatter.format(new Date(event.occurred_at)).slice(0, 5) }}</span><span v-if="pinned?.id === event.id" class="pinned-label">PINNED</span></span>
-                        <span class="event-name">{{ event.location }}</span><span class="event-ja" lang="ja">{{ event.location_ja }}</span>
+                        <span class="event-name">{{ event.location }}</span><span v-if="event.location_ja" class="event-ja" lang="ja">{{ event.location_ja }}</span>
                       </button></td>
-                      <td class="event-mag">{{ event.magnitude.toFixed(1) }}</td>
-                      <td><span class="intensity-badge" :style="{ '--intensity-color': intensityColor(event.max_intensity) }">{{ intensityLabels[event.max_intensity] }}</span></td>
+                      <td class="event-mag">{{ event.magnitude == null ? '—' : event.magnitude.toFixed(1) }}</td>
+                      <td><span class="intensity-badge" :style="{ '--intensity-color': intensityColor(event.max_intensity) }">{{ labels[event.max_intensity] }}</span></td>
                     </tr>
                   </tbody>
                 </table>
@@ -116,10 +121,10 @@ onMounted(loadEvents)
               <div class="event-detail">
                 <div class="detail-eyebrow"><span>{{ selected ? 'SELECTED EVENT' : 'LATEST EVENT' }}</span><button v-if="selected" aria-label="Clear selected earthquake" @click="clearSelection">Clear ×</button></div>
                 <template v-if="detail">
-                  <h3>{{ detail.location_ja }}</h3><p>{{ detail.location }}</p>
+                  <h3>{{ detail.location_ja || detail.location }}</h3><p v-if="detail.location_ja">{{ detail.location }}</p>
                   <time class="detail-time" :datetime="detail.occurred_at">{{ eventDateFormatter.format(new Date(detail.occurred_at)) }} · {{ timeFormatter.format(new Date(detail.occurred_at)) }} JST</time>
-                  <div class="detail-metrics"><div><span>DEPTH</span><strong>{{ detail.depth_km }}<small> km</small></strong></div><div><span>MAX. INTENSITY</span><strong>{{ intensityLabels[detail.max_intensity] }}<small> JMA</small></strong></div><div><span>FELT IN</span><strong>{{ detail.observations.length }}<small> pref.</small></strong></div></div>
-                  <div class="coordinates">{{ Math.abs(detail.latitude).toFixed(2) }}°{{ detail.latitude >= 0 ? 'N' : 'S' }} <span>/</span> {{ Math.abs(detail.longitude).toFixed(2) }}°{{ detail.longitude >= 0 ? 'E' : 'W' }} <span class="coordinate-cross">⌖</span></div>
+                  <div class="detail-metrics"><div><span>DEPTH</span><strong>{{ detail.depth_km == null ? '—' : detail.depth_km }}<small v-if="detail.depth_km != null"> km</small></strong></div><div><span>MAX. INTENSITY</span><strong>{{ labels[detail.max_intensity] }}<small> JMA</small></strong></div><div><span>FELT IN</span><strong>{{ detail.observations.length }}<small> pref.</small></strong></div></div>
+                  <div class="coordinates"><template v-if="detail.latitude != null && detail.longitude != null">{{ Math.abs(detail.latitude).toFixed(2) }}°{{ detail.latitude >= 0 ? 'N' : 'S' }} <span>/</span> {{ Math.abs(detail.longitude).toFixed(2) }}°{{ detail.longitude >= 0 ? 'E' : 'W' }}</template><template v-else>Coordinates unavailable</template> <span class="coordinate-cross">⌖</span></div>
                 </template>
                 <p v-else class="no-detail">Select a time window with records to explore an event.</p>
               </div>

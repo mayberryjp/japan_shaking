@@ -32,10 +32,15 @@ export function openDatabase(path = process.env.DB_PATH || resolve('data/demo.sq
     `)
     if (!db.prepare('SELECT COUNT(*) AS count FROM earthquakes').get().count) seedDemo(db)
   }
-  // Fail at startup if an external database does not implement the contract.
-  db.prepare('SELECT id, occurred_at, location, location_ja, latitude, longitude, depth_km, magnitude FROM earthquakes LIMIT 0').all()
-  db.prepare('SELECT earthquake_id, prefecture, intensity FROM observations LIMIT 0').all()
-  return { db, demo: demo || path === ':memory:' }
+  const receiver = db.prepare('PRAGMA table_info(earthquakes)').all().some(column => column.name === 'eid')
+  if (receiver) {
+    db.prepare('SELECT eid, observed_at, region, latitude, longitude, magnitude FROM earthquakes LIMIT 0').all()
+    db.prepare('SELECT id, eid, prefecture, intensity, reported_at, report_marker FROM prefecture_observations LIMIT 0').all()
+  } else {
+    db.prepare('SELECT id, occurred_at, location, location_ja, latitude, longitude, depth_km, magnitude FROM earthquakes LIMIT 0').all()
+    db.prepare('SELECT earthquake_id, prefecture, intensity FROM observations LIMIT 0').all()
+  }
+  return { db, demo: demo || path === ':memory:', receiver }
 }
 
 function seedDemo(db) {

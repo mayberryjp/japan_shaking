@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { geoMercator, geoPath, geoGraticule } from 'd3-geo'
 import { aggregatePrefectures, eventDateFormatter, timeFormatter, intensityColor, intensityLabels, prefectureNames } from '../utils'
 
-const props = defineProps({ events: { type: Array, required: true }, selected: Object, loading: Boolean, motion: Boolean })
+const props = defineProps({ events: { type: Array, required: true }, selected: Object, loading: Boolean, motion: Boolean, labels: { type: Array, default: () => intensityLabels } })
 const emit = defineEmits(['select'])
 const features = ref([])
 const error = ref('')
@@ -24,7 +24,7 @@ const aggregate = computed(() => aggregatePrefectures(props.events))
 const activity = computed(() => props.selected
   ? Object.fromEntries(props.selected.observations.map(o => [o.prefecture, { intensity: o.intensity, count: 1 }]))
   : aggregate.value)
-const points = computed(() => (props.selected ? [props.selected] : props.events).map(event => {
+const points = computed(() => (props.selected ? [props.selected] : props.events).filter(event => event.latitude != null && event.longitude != null).map(event => {
   const coordinates = (event.latitude < 30 ? insetProjection : projection)([event.longitude, event.latitude])
   return { ...event, x: coordinates[0], y: coordinates[1] }
 }))
@@ -32,7 +32,7 @@ const label = computed(() => {
   if (!hovered.value) return null
   if (hovered.value.type === 'event') {
     const event = hovered.value.event
-    return { name: event.location_ja, english: event.location, intensity: event.max_intensity, event, caption: 'Epicenter', timeLabel: 'Event time' }
+    return { name: event.location_ja || event.location, english: event.location_ja ? event.location : '', intensity: event.max_intensity, event, caption: 'Epicenter', timeLabel: 'Event time' }
   }
   const name = hovered.value.name
   const observations = (props.selected ? [props.selected] : props.events).flatMap(event => {
@@ -140,7 +140,7 @@ onMounted(loadMap)
               :class="{ shaking: selected && activity[feature.properties.N03_001], 'is-active': activity[feature.properties.N03_001] }"
               :style="{ '--shake': `${.35 + (activity[feature.properties.N03_001]?.intensity || 0) * .55}px`, '--speed': `${.31 - (activity[feature.properties.N03_001]?.intensity || 0) * .02}s` }"
               :fill="activity[feature.properties.N03_001] ? intensityColor(activity[feature.properties.N03_001].intensity) : '#dedfd2'"
-              :aria-label="`${feature.properties.N03_001} · Maximum JMA intensity ${intensityLabels[activity[feature.properties.N03_001]?.intensity || 0]}`"
+              :aria-label="`${feature.properties.N03_001} · Maximum JMA intensity ${labels[activity[feature.properties.N03_001]?.intensity || 0]}`"
               :aria-describedby="hovered?.name === feature.properties.N03_001 ? 'map-tooltip' : undefined"
               @mouseenter="showTooltip({ type: 'prefecture', name: feature.properties.N03_001 }, $event)" @mouseleave="hovered = null" />
           </g>
@@ -153,7 +153,7 @@ onMounted(loadMap)
           </g>
           <g v-for="(point, index) in points" :key="point.id" :transform="`translate(${point.x}, ${point.y})`"
             class="epicenter" :class="{ 'selected-epicenter': selected }" :style="{ '--epicenter-color': intensityColor(point.max_intensity), '--delay': `${index * -.29}s` }"
-            data-epicenter tabindex="0" role="button" :aria-label="`${point.location}, magnitude ${point.magnitude}. Preview shaking`"
+            data-epicenter tabindex="0" role="button" :aria-label="`${point.location}, magnitude ${point.magnitude ?? 'unknown'}. Preview shaking`"
             :aria-describedby="hovered?.event?.id === point.id ? 'map-tooltip' : undefined"
             @mouseenter="showTooltip({ type: 'event', event: point }, $event)" @mouseleave="hovered = null"
             @focus="showTooltip({ type: 'event', event: point }, $event)" @blur="hovered = null"
@@ -171,10 +171,10 @@ onMounted(loadMap)
     <div class="map-coordinate">日本列島 <span>36° N &nbsp; 138° E</span></div>
     <div v-if="label" id="map-tooltip" ref="tooltip" class="map-tooltip" role="tooltip" :style="{ ...tooltipPosition, '--tooltip-accent': intensityColor(label.intensity) }">
       <div class="tooltip-caption"><i />{{ label.caption }}</div>
-      <div class="tooltip-heading"><div><strong lang="ja">{{ label.name }}</strong><span>{{ label.english }}</span></div><div class="tooltip-intensity"><span>JMA</span><b>{{ intensityLabels[label.intensity] }}</b></div></div>
+      <div class="tooltip-heading"><div><strong>{{ label.name }}</strong><span>{{ label.english }}</span></div><div class="tooltip-intensity"><span>JMA</span><b>{{ labels[label.intensity] }}</b></div></div>
       <template v-if="label.event">
         <div class="tooltip-event"><span>{{ label.timeLabel }}</span><time :datetime="label.event.occurred_at">{{ eventDateFormatter.format(new Date(label.event.occurred_at)) }}<strong>{{ timeFormatter.format(new Date(label.event.occurred_at)) }} <small>JST</small></strong></time></div>
-        <div class="tooltip-footer"><span>M{{ label.event.magnitude.toFixed(1) }} <i /> {{ label.event.depth_km }} km deep</span><span>{{ label.event.location }}</span></div>
+        <div class="tooltip-footer"><span>M{{ label.event.magnitude == null ? '—' : label.event.magnitude.toFixed(1) }} <template v-if="label.event.depth_km != null"><i /> {{ label.event.depth_km }} km deep</template></span><span>{{ label.event.location }}</span></div>
       </template>
       <p v-else class="tooltip-empty">{{ selected ? 'No observation for this event.' : 'No observations in this time window.' }}</p>
     </div>
