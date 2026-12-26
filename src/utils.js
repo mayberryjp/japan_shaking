@@ -69,3 +69,25 @@ export function pinchMapView(view, start, current) {
     },
   }
 }
+export function createEventSnapshot(payload, event, id) {
+  if (payload.demo !== false || payload.intensity_ambiguous !== true) {
+    throw new Error('JMA event capture requires a live receiver archive, not demonstration data. Configure DB_PATH to the receiver database.')
+  }
+  if (!/^\d{14}$/.test(id) || event?.id !== id) throw new Error('The selected earthquake does not match the requested JMA event ID.')
+  if (typeof event.occurred_at !== 'string' || !/(?:Z|[+-]\d{2}:\d{2})$/.test(event.occurred_at) ||
+    !Number.isFinite(Date.parse(event.occurred_at))) throw new Error('The selected earthquake must have a valid timestamp with a UTC offset.')
+  if (typeof event.location !== 'string' || typeof event.location_ja !== 'string' ||
+    !Number.isInteger(event.max_intensity) || event.max_intensity < 0 || event.max_intensity > 9) {
+    throw new Error('The selected earthquake is missing its location or maximum intensity.')
+  }
+  if (['latitude', 'longitude', 'depth_km', 'magnitude'].some(key => event[key] !== null && !Number.isFinite(event[key]))) {
+    throw new Error('Missing earthquake measurements must be null; available measurements must be finite numbers.')
+  }
+  if (!Array.isArray(event.observations) || event.observations.some(observation =>
+    !Object.hasOwn(prefectureNames, observation.prefecture) || !Number.isInteger(observation.intensity) ||
+    observation.intensity < 1 || observation.intensity > 9) ||
+    new Set(event.observations.map(observation => observation.prefecture)).size !== event.observations.length) {
+    throw new Error('The selected earthquake has invalid prefecture observations.')
+  }
+  return { demo: false, intensity_ambiguous: true, event }
+}

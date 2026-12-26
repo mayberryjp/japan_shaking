@@ -1,7 +1,9 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import JapanMap from './components/JapanMap.vue'
-import { aggregatePrefectures, approximateIntensityLabels, dateFormatter, eventDateFormatter, timeFormatter, intensityColor, intensityLabels, matchesEarthquake } from './utils'
+import CookieConsent from './components/CookieConsent.vue'
+import { trackAnalyticsPage } from './analytics'
+import { aggregatePrefectures, approximateIntensityLabels, createEventSnapshot, dateFormatter, eventDateFormatter, timeFormatter, intensityColor, intensityLabels, matchesEarthquake } from './utils'
 
 const days = ref(7)
 const payload = ref(null)
@@ -9,10 +11,16 @@ const loading = ref(true)
 const error = ref('')
 const hovering = ref(null)
 const pinned = ref(null)
-const selected = computed(() => hovering.value || pinned.value)
+const routeEventId = ref(window.location.pathname.match(/^\/(\d{14})\/?$/)?.[1] || '')
+const captureMode = computed(() => Boolean(routeEventId.value))
+const selected = computed(() => captureMode.value ? pinned.value : hovering.value || pinned.value)
+const map = ref(null)
+const captureSnapshot = ref(null)
+const snapshot = computed(() => !loading.value && !error.value && pinned.value?.id === routeEventId.value ? captureSnapshot.value : null)
 const motion = ref(true)
 const about = ref(false)
 const contact = ref(false)
+const cookieSettings = ref(false)
 const contactLinks = [
   { label: 'Email', text: 'yurefyi@gmail.com', href: 'mailto:yurefyi@gmail.com' },
   { label: 'Twitter / X', text: '@yurefyi', href: 'https://twitter.com/yurefyi', external: true },
@@ -34,6 +42,8 @@ const labels = computed(() => payload.value?.intensity_ambiguous ? approximateIn
 const detail = computed(() => selected.value || events.value[0])
 const latestTime = computed(() => payload.value ? timeFormatter.format(new Date(payload.value.end)) : '—')
 async function loadEvents() {
+  invalidateCapture()
+  routeEventId.value = window.location.pathname.match(/^\/(\d{14})\/?$/)?.[1] || ''
   const id = ++requestId
   const selectionId = ++selectionRequestId
   loading.value = true
@@ -58,7 +68,10 @@ async function loadEvents() {
         if (!response.ok) throw new Error(`Linked earthquake could not be loaded (${response.status}).`)
         event = (await response.json()).event
       }
-      if (id === requestId && selectionId === selectionRequestId) pinned.value = event
+      if (id === requestId && selectionId === selectionRequestId) {
+        captureSnapshot.value = captureMode.value ? createEventSnapshot(data, event, eventId) : null
+        pinned.value = event
+      }
     }
   } catch (cause) {
     if (id === requestId && (!payload.value || selectionId === selectionRequestId)) {
@@ -67,10 +80,18 @@ async function loadEvents() {
   } finally { if (id === requestId) loading.value = false }
 }
 function togglePin(event) {
+  invalidateCapture()
   error.value = ''
   if (pinned.value?.id === event.id) clearSelection()
   else {
     ++selectionRequestId
+    try {
+      captureSnapshot.value = /^\d{14}$/.test(String(event.id)) ? createEventSnapshot(payload.value, event, String(event.id)) : null
+    } catch (cause) {
+      error.value = cause.message
+      return
+    }
+    hovering.value = null
     pinned.value = event
     updateUrl(`/${encodeURIComponent(event.id)}`)
   }
@@ -81,9 +102,19 @@ function navigate(section) {
   else document.getElementById('atlas')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 function updateUrl(path) {
-  if (window.location.pathname !== path) window.history.pushState(null, '', path)
+  routeEventId.value = path.match(/^\/(\d{14})\/?$/)?.[1] || ''
+  if (window.location.pathname !== path) {
+    window.history.pushState(null, '', path)
+    trackAnalyticsPage()
+  }
+}
+function handlePopState() { trackAnalyticsPage(); loadEvents() }
+function invalidateCapture() {
+  captureSnapshot.value = null
+  map.value?.invalidateSnapshot()
 }
 function clearSelection() {
+  invalidateCapture()
   ++selectionRequestId
   hovering.value = null
   pinned.value = null
@@ -92,10 +123,10 @@ function clearSelection() {
 watch(days, () => { clearSelection(); loadEvents() })
 watch([search, minimum], clearSelection)
 onMounted(() => {
-  window.addEventListener('popstate', loadEvents)
+  window.addEventListener('popstate', handlePopState)
   loadEvents()
 })
-onUnmounted(() => window.removeEventListener('popstate', loadEvents))
+onUnmounted(() => window.removeEventListener('popstate', handlePopState))
 </script>
 
 <template>
@@ -134,9 +165,9 @@ onUnmounted(() => window.removeEventListener('popstate', loadEvents))
                 <div><span class="stat-value"><span class="magnitude-prefix">M</span>{{ loading ? '—' : strongest }}</span><span class="stat-label">Largest magnitude</span></div>
                 <div><span class="stat-value">{{ loading ? '—' : Object.keys(aggregate).length }}<span class="stat-unit">/ 47</span></span><span class="stat-label">Prefectures affected</span></div>
               </div>
-              <JapanMap :events="events" :selected="selected" :focused="pinned" :loading="loading" :motion="motion" :labels="labels" @select="togglePin" />
+              <JapanMap ref="map" :events="events" :selected="selected" :focused="pinned" :loading="loading" :motion="motion" :labels="labels" :capture="captureMode" :snapshot="snapshot" @select="togglePin" />
               <div v-if="loading" class="map-loading" role="status"><v-progress-circular indeterminate size="24" width="2" color="primary" /><span>Loading earthquakes…</span></div>
-              <div class="map-bottomline"><div class="intensity-legend"><span>JMA INTENSITY</span><span v-for="rank in [1, 2, 3, 4, 5, 7, 9]" :key="rank" class="legend-item"><i :style="{ background: intensityColor(rank) }" />{{ labels[rank] }}</span></div><button class="motion-button" :aria-pressed="motion" @click="motion = !motion"><span>{{ motion ? 'Ⅱ' : '▷' }}</span> {{ motion ? 'Pause motion' : 'Enable motion' }}</button></div>
+              <div class="map-bottomline"><div class="intensity-legend"><span>JMA INTENSITY</span><span v-for="rank in [1, 2, 3, 4, 5, 7, 9]" :key="rank" class="legend-item"><i :style="{ background: intensityColor(rank) }" />{{ labels[rank] }}</span></div><button class="motion-button" :aria-pressed="captureMode || motion" :disabled="captureMode" @click="motion = !motion"><span>{{ captureMode || motion ? 'Ⅱ' : '▷' }}</span> {{ captureMode ? 'Capture motion enabled' : motion ? 'Pause motion' : 'Enable motion' }}</button></div>
             </div>
 
             <aside ref="tableSection" class="history-panel" aria-label="Earthquake history">
@@ -175,7 +206,7 @@ onUnmounted(() => window.removeEventListener('popstate', loadEvents))
           </div>
         </section>
       </main>
-      <footer class="site-footer"><span>Colors: maximum JMA intensity · {{ payload?.demo ? 'Synthetic demo data — not a live feed' : 'SQLite archive' }}</span><span>MAP: <a href="https://nlftp.mlit.go.jp/ksj/" target="_blank" rel="noreferrer">MLIT NATIONAL LAND NUMERICAL INFORMATION</a> · VIA SMARTNEWS</span><span>{{ latestTime }} JST</span></footer>
+      <footer class="site-footer"><span>Colors: maximum JMA intensity · {{ payload?.demo ? 'Synthetic demo data — not a live feed' : 'SQLite archive' }}</span><span>MAP: <a href="https://nlftp.mlit.go.jp/ksj/" target="_blank" rel="noreferrer">MLIT NATIONAL LAND NUMERICAL INFORMATION</a> · VIA SMARTNEWS</span><button class="cookie-settings" @click="cookieSettings = true">Cookie settings</button><span>{{ latestTime }} JST</span></footer>
     </div>
     <v-dialog v-model="about" scrollable>
       <v-card class="about-card">
@@ -207,5 +238,10 @@ onUnmounted(() => window.removeEventListener('popstate', loadEvents))
         <v-card-actions><v-spacer/><v-btn color="primary" variant="flat" @click="contact = false">Back to the atlas</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
+    <CookieConsent v-model="cookieSettings" />
   </v-app>
 </template>
+
+<style scoped>
+.cookie-settings{font-size:12px;min-height:44px;text-decoration:underline;white-space:nowrap;color:#59644f}
+</style>

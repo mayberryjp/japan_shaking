@@ -124,6 +124,7 @@ $env:DB_PATH = 'C:\data\earthquakes.sqlite'; npm run dev
 - A single epicenter and event magnitude cannot tell you the observed intensity of each prefecture. Your database needs the per-prefecture observations for faithful shaking previews. The demo supplies synthetic observations.
 - API supports `days=1|7|30|365`, returns newest-first events with nested observations and derived maximum intensity. No automatic live polling is performed; changing the window or retrying fetches fresh records.
 - The map and history table appear directly below a compact header, with a subtle rising-sun background behind the map.
+- The homepage, Reset map view, and deselection use the same 1.9× Japan overview. Manual controls can still zoom farther out; automatic event framing remains independent of this overview.
 - Contact in the top navigation opens a popup with email and Twitter / X links. The About popup also includes these contact and social-feed links.
 - Search and magnitude filters affect the map, statistics, and event list together. Hover/focus previews a footprint without changing the camera; clicking an event or epicenter pins it, updates the URL to `/<event_id>`, and fits the affected prefectures in the map. Escape on an event, Clear, or clicking the pinned event again removes the selection, returns the URL to `/`, and restores the full map. Changing the window or filters also clears the selection. Map epicenters are keyboard-operable. Use the mouse wheel or zoom buttons to zoom, then drag to pan. Motion can be paused and respects OS reduced-motion.
 - Share or directly open `/<event_id>` to select and zoom to an archived event, including events outside the current time window. Browser Back/Forward restores URL-based selection. The list and statistics still reflect the chosen window. Unknown IDs show an explicit error. Events without displayed prefecture observations center on their epicenter when coordinates are available. Both Vite and the production Node server support direct links; other frontend hosts must serve `index.html` for event paths.
@@ -133,6 +134,33 @@ $env:DB_PATH = 'C:\data\earthquakes.sqlite'; npm run dev
 - Map hover cards show full event dates and times in JST. Prefecture summaries show the strongest observed event (most recent on ties), with its local intensity; pinned previews show that event's observation. Epicenter cards show the event's maximum intensity. The history detail also shows the full timestamp when previewing a row.
 - The default map shows the maximum observed intensity per prefecture in the selected window. A selected event animates each affected prefecture according to **its own** observation rank. Unobserved prefectures remain neutral.
 - Main-island Okinawa uses a labeled inset. Remote islands are omitted; boundaries are illustrative, not for legal/navigation use.
+
+## Event capture contract
+
+Open `/<jma_eid>` using the receiver's exact 14-digit JMA `eid`, not a SQLite row ID. These event pages require a live receiver database (`DB_PATH`); demo installations show an explicit error and never publish capture markers.
+
+After the event and all 47 prefectures have rendered, `.map-stage` exposes:
+
+- `data-event-id`: the selected JMA ID.
+- `data-event-snapshot`: JSON `{ "demo": false, "intensity_ambiguous": true, "event": { ... } }`. The event is the unmodified API event displayed by the map, including all Japanese prefecture observations, ordinal intensities, UTC-offset timestamps, and null missing numerical values.
+
+Both attributes are removed immediately on selection/data changes, loading, or map errors. They are republished only after the new map renders. Unknown IDs never select a different earthquake. Hovering the history cannot replace a JMA event page's pinned earthquake.
+
+JMA event routes force shaking motion even with a reduced-motion preference. The homepage still respects reduced motion and Pause motion. No automatic refresh or navigation occurs during capture; to pick up a newly ingested report, the poster must retry/reload and verify the new snapshot.
+
+Docker Compose already mounts `/docker/earthquake_mqtt_receiver/earthquake.db` read-only. Rebuild/redeploy the frontend and API together, then verify the live page's markers and visible animation against a real ingested event before enabling posting. Local fixture tests do not constitute that deployment check.
+
+## Analytics & cookie consent
+
+GA4 uses Measurement ID `G-BJH49GTHLK`. A build-time `VITE_GA_MEASUREMENT_ID` environment variable can override it for local Vite builds. The default ID is also used by the Docker image.
+
+- A first-visit banner offers equally styled Accept and Reject buttons. The top-right X closes the banner and rejects analytics, including when reopening Cookie settings. The Google tag is not loaded and no analytics requests are sent before acceptance or for visitors who reject.
+- The choice is stored locally for 180 days. Cookie settings in the footer reopens the banner. Rejecting after acceptance disables further tracking and removes this site's host-only GA cookies. Previously collected data is not deleted from Google.
+- Only page views are explicitly tracked, including event URL changes and Back/Forward navigation. Search text, URL queries, and fragments are not included in these page-view URLs. Advertising consent remains denied, and Google signals and ad personalization are disabled.
+- In GA4 **Admin → Data streams → your web stream → Enhanced measurement**, disable automatic **Page changes based on browser history events** to avoid duplicate page views. Disable other enhanced-measurement events if you only want the explicit page views described here.
+- Storage and script-loading failures are shown in the banner. Browsers or extensions may block analytics even after acceptance.
+
+The banner links to Google's data-use information. Review your site's privacy disclosures and applicable consent requirements before deployment; this implementation is not a compliance certification. Existing Google Fonts requests are independent of analytics consent.
 
 ## Map attribution
 

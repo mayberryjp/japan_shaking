@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from './app.mjs'
 import { openDatabase } from './db.mjs'
-import { aggregatePrefectures, fitMapBounds, pinchMapView, matchesEarthquake } from '../src/utils.js'
+import { aggregatePrefectures, createEventSnapshot, fitMapBounds, pinchMapView, matchesEarthquake } from '../src/utils.js'
 
 test('receiver database is read-only and uses latest prefecture reports', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'yure-receiver-'))
@@ -24,13 +24,14 @@ test('receiver database is read-only and uses latest prefecture reports', async 
     );
   `)
   const now = Date.now()
+  const eid = '20261226164428'
   const timestamp = new Date(now - 1000).toISOString()
-  writer.prepare('INSERT INTO earthquakes (eid, magnitude, region, observed_at) VALUES (?, ?, ?, ?)').run('event-1', 'unknown', 'Noto', timestamp)
+  writer.prepare('INSERT INTO earthquakes (eid, magnitude, region, observed_at) VALUES (?, ?, ?, ?)').run(eid, 'unknown', 'Noto', timestamp)
   const insert = writer.prepare("INSERT INTO prefecture_observations (eid, prefecture, intensity, source, reported_at, report_marker) VALUES (?, ?, ?, 'test', ?, '')")
-  insert.run('event-1', 'Fukushima', 3, '2026-01-01T00:00:00Z')
-  insert.run('event-1', 'Fukushima', 5, '2026-01-02T00:00:00Z')
-  insert.run('event-1', 'Tokyo', 6, '2026-01-02T00:00:00Z')
-  insert.run('event-1', 'Miyagi', 0, '2026-01-02T00:00:00Z')
+  insert.run(eid, 'Fukushima', 3, '2026-01-01T00:00:00Z')
+  insert.run(eid, 'Fukushima', 5, '2026-01-02T00:00:00Z')
+  insert.run(eid, 'Tokyo', 6, '2026-01-02T00:00:00Z')
+  insert.run(eid, 'Miyagi', 0, '2026-01-02T00:00:00Z')
   const database = openDatabase(path)
   assert.equal(database.receiver, true)
   assert.throws(() => database.db.exec("DELETE FROM earthquakes"), /readonly/i)
@@ -47,7 +48,7 @@ test('receiver database is read-only and uses latest prefecture reports', async 
   assert.equal(body.intensity_ambiguous, true)
   assert.equal(body.demo, false)
   assert.equal(body.events.length, 1)
-  assert.equal(body.events[0].id, 'event-1')
+  assert.equal(body.events[0].id, eid)
   assert.equal(body.events[0].magnitude, null)
   assert.equal(body.events[0].latitude, null)
   assert.equal(body.events[0].depth_km, null)
@@ -56,12 +57,33 @@ test('receiver database is read-only and uses latest prefecture reports', async 
     { prefecture: '福島県', intensity: 5 },
     { prefecture: '東京都', intensity: 7 },
   ])
-  insert.run('event-1', 'Tokyo', 7, '2026-01-03T00:00:00Z')
+  const snapshot = createEventSnapshot(body, body.events[0], eid)
+  assert.deepEqual(snapshot, { demo: false, intensity_ambiguous: true, event: body.events[0] })
+  insert.run(eid, 'Tokyo', 7, '2026-01-03T00:00:00Z')
   const updated = await (await fetch(url)).json()
   assert.equal(updated.events[0].max_intensity, 9)
-  const linked = await (await fetch(url.replace('?days=7', '/event-1'))).json()
+  const linked = await (await fetch(url.replace('?days=7', `/${eid}`))).json()
   assert.deepEqual(linked.event, updated.events[0])
   assert.equal((await fetch(url.replace('?days=7', '/missing'))).status, 404)
+})
+
+test('capture snapshots reject mismatched IDs, demo data and invalid report fields', () => {
+  const id = '20261226164428'
+  const payload = { demo: false, intensity_ambiguous: true }
+  const event = {
+    id, occurred_at: '2026-12-26T16:44:00+09:00', location: 'Niigata', location_ja: '',
+    latitude: null, longitude: null, depth_km: null, magnitude: null, max_intensity: 1,
+    observations: [{ prefecture: '新潟県', intensity: 1 }],
+  }
+  assert.equal(createEventSnapshot(payload, event, id).event, event)
+  assert.throws(() => createEventSnapshot({ ...payload, demo: true }, event, id), /live receiver archive/)
+  assert.throws(() => createEventSnapshot(payload, event, '1'), /JMA event ID/)
+  assert.throws(() => createEventSnapshot(payload, { ...event, id: '20261226164429' }, id), /does not match/)
+  assert.throws(() => createEventSnapshot(payload, { ...event, occurred_at: '2026-12-26T16:44:00' }, id), /UTC offset/)
+  assert.throws(() => createEventSnapshot(payload, { ...event, magnitude: undefined }, id), /must be null/)
+  assert.throws(() => createEventSnapshot(payload, { ...event, max_intensity: undefined }, id), /maximum intensity/)
+  assert.throws(() => createEventSnapshot(payload, { ...event, observations: [{ prefecture: 'Niigata', intensity: 1 }] }, id), /invalid prefecture/)
+  assert.throws(() => createEventSnapshot(payload, { ...event, observations: [...event.observations, ...event.observations] }, id), /invalid prefecture/)
 })
 
 test('time windows, observation joins, boundaries, and invalid input', async t => {

@@ -1,18 +1,22 @@
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { geoMercator, geoPath, geoGraticule } from 'd3-geo'
 import { aggregatePrefectures, eventDateFormatter, timeFormatter, fitMapBounds, pinchMapView, intensityColor, intensityLabels, prefectureNames } from '../utils'
 
-const props = defineProps({ events: { type: Array, required: true }, selected: Object, focused: Object, loading: Boolean, motion: Boolean, labels: { type: Array, default: () => intensityLabels } })
+const props = defineProps({ events: { type: Array, required: true }, selected: Object, focused: Object, loading: Boolean, motion: Boolean, capture: Boolean, snapshot: Object, labels: { type: Array, default: () => intensityLabels } })
 const emit = defineEmits(['select'])
 const features = ref([])
 const error = ref('')
+const mapLoading = ref(true)
+const renderedSnapshot = ref(null)
+let renderVersion = 0
 const hovered = ref(null)
 const stage = ref(null)
 const tooltip = ref(null)
 const tooltipPosition = ref({ left: '12px', top: '12px' })
-const zoom = ref(1)
-const pan = ref({ x: 0, y: 0 })
+const overview = { zoom: 1.9, pan: { x: 17.4, y: -3.34 } }
+const zoom = ref(overview.zoom)
+const pan = ref({ ...overview.pan })
 let drag = null
 const pointers = new Map()
 let gestureMoved = false
@@ -28,7 +32,7 @@ const activity = computed(() => props.selected
   : aggregate.value)
 const points = computed(() => (props.selected ? [props.selected] : props.events).filter(event => event.latitude != null && event.longitude != null).map(event => {
   const coordinates = (event.latitude < 30 ? insetProjection : projection)([event.longitude, event.latitude])
-  return { ...event, x: coordinates[0], y: coordinates[1] }
+  return { ...event, source: event, x: coordinates[0], y: coordinates[1] }
 }))
 const label = computed(() => {
   if (!hovered.value) return null
@@ -75,11 +79,15 @@ const cities = [
 ].map(city => ({ ...city, point: projection(city.coordinate) }))
 
 async function loadMap() {
+  mapLoading.value = true
   error.value = ''
   try {
     const response = await fetch('/data/japan.geojson')
     if (!response.ok) throw new Error(`Map request failed (${response.status})`)
     const data = await response.json()
+    if (!Object.keys(prefectureNames).every(name => data.features.some(feature => feature.properties.N03_001 === name))) {
+      throw new Error('Map geometry must include all 47 prefectures.')
+    }
     // d3's spherical polygons require clockwise exterior rings.
     features.value = data.features.map(feature => ({
       ...feature,
@@ -91,6 +99,7 @@ async function loadMap() {
       },
     }))
   } catch (cause) { error.value = cause.message }
+  finally { mapLoading.value = false }
 }
 function displayedFeature(feature) {
   const isOkinawa = feature.properties.N03_001 === '沖縄県'
@@ -107,8 +116,7 @@ function focusEvent() {
   pointers.clear()
   hovered.value = null
   if (!props.focused) {
-    zoom.value = 1
-    pan.value = { x: 0, y: 0 }
+    resetMapView()
     return
   }
   const affected = new Set(props.focused.observations.map(observation => observation.prefecture))
@@ -120,10 +128,15 @@ function focusEvent() {
     bounds.push([[x - 60, y - 60], [x + 60, y + 60]])
   }
   const view = fitMapBounds(bounds)
-  zoom.value = view.zoom
-  pan.value = view.pan
+  zoom.value = Math.max(1, view.zoom * .75)
+  const ratio = zoom.value / view.zoom
+  pan.value = { x: view.pan.x * ratio, y: view.pan.y * ratio }
 }
 watch([() => props.focused, features], focusEvent, { immediate: true })
+function resetMapView() {
+  zoom.value = overview.zoom
+  pan.value = { ...overview.pan }
+}
 function changeZoom(delta) {
   const previous = zoom.value
   zoom.value = Math.max(1, Math.min(8, previous + delta))
@@ -184,13 +197,43 @@ function pointerEnd(event) {
   startGesture()
 }
 function selectEpicenter(point, event) {
-  if (!gestureMoved || event.detail === 0) emit('select', point)
+  if (!gestureMoved || event.detail === 0) emit('select', point.source)
 }
+function invalidateSnapshot() {
+  ++renderVersion
+  renderedSnapshot.value = null
+  // Vue patches attributes on the next tick; stale capture markers must disappear now.
+  stage.value?.removeAttribute('data-event-id')
+  stage.value?.removeAttribute('data-event-snapshot')
+}
+defineExpose({ invalidateSnapshot })
+watch([() => props.snapshot, () => props.selected, () => props.events, () => props.loading, () => props.capture, features, error, mapLoading], async () => {
+  invalidateSnapshot()
+  const version = renderVersion
+  if (!props.capture || !props.snapshot || props.loading || mapLoading.value || error.value ||
+    props.selected !== props.snapshot.event) return
+  const json = JSON.stringify(props.snapshot)
+  await nextTick()
+  // Publish only after the updated map has had a chance to paint.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (version !== renderVersion || !stage.value || JSON.stringify(props.snapshot) !== json) return
+    const paths = [...stage.value.querySelectorAll('path.prefecture')]
+    const observed = new Set(props.selected.observations.map(observation => observation.prefecture))
+    if (paths.length < 47 || paths.length !== features.value.length ||
+      paths.some((element, index) => element.classList.contains('shaking') !== observed.has(features.value[index].properties.N03_001))) {
+      error.value = 'The event map did not render all prefectures and observations. Retry the map before capturing.'
+      return
+    }
+    renderedSnapshot.value = { id: props.selected.id, json }
+  }))
+}, { deep: true, flush: 'sync', immediate: true })
 onMounted(loadMap)
+onUnmounted(invalidateSnapshot)
 </script>
 
 <template>
-  <div ref="stage" class="map-stage" :class="{ 'motion-off': !motion, 'is-previewing': selected }">
+  <div ref="stage" class="map-stage" :class="{ 'motion-off': !motion && !capture, 'is-previewing': selected, 'capture-mode': capture }"
+    :data-event-id="renderedSnapshot?.id" :data-event-snapshot="renderedSnapshot?.json">
     <div v-if="error" class="map-error" role="alert">{{ error }} <v-btn variant="text" @click="loadMap">Retry map</v-btn></div>
     <svg v-else viewBox="0 0 940 700" role="img" aria-label="Interactive map of Japan's 47 prefectures and earthquake epicenters"
       @wheel="wheelZoom" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerleave="hovered = null" @keydown.esc="hovered = null" @pointerup="pointerEnd" @pointercancel="pointerEnd" @lostpointercapture="pointerEnd">
@@ -234,7 +277,7 @@ onMounted(loadMap)
             :aria-describedby="hovered?.event?.id === point.id ? 'map-tooltip' : undefined"
             @mouseenter="showTooltip({ type: 'event', event: point }, $event)" @mouseleave="hovered = null"
             @focus="showTooltip({ type: 'event', event: point }, $event)" @blur="hovered = null"
-            @click="selectEpicenter(point, $event)" @keydown.enter.prevent="emit('select', point)" @keydown.space.prevent="emit('select', point)">
+            @click="selectEpicenter(point, $event)" @keydown.enter.prevent="emit('select', point.source)" @keydown.space.prevent="emit('select', point.source)">
             <circle class="epicenter-target" r="10" fill="transparent" />
             <circle class="pulse-ring" :r="selected ? 22 : 12" />
             <circle class="pulse-ring second" :r="selected ? 22 : 12" />
@@ -253,13 +296,21 @@ onMounted(loadMap)
         <div class="tooltip-event"><span>{{ label.timeLabel }}</span><time :datetime="label.event.occurred_at">{{ eventDateFormatter.format(new Date(label.event.occurred_at)) }}<strong>{{ timeFormatter.format(new Date(label.event.occurred_at)) }} <small>JST</small></strong></time></div>
         <div class="tooltip-footer"><span>M{{ label.event.magnitude == null ? '—' : label.event.magnitude.toFixed(1) }} <template v-if="label.event.depth_km != null"><i /> {{ label.event.depth_km }} km deep</template></span><span>{{ label.event.location }}</span></div>
       </template>
+
       <p v-else class="tooltip-empty">{{ selected ? 'No observation for this event.' : 'No observations in this time window.' }}</p>
     </div>
     <div class="map-zoom">
       <v-btn size="small" variant="text" aria-label="Zoom in" :disabled="zoom >= 8" @click="changeZoom(.3)">+</v-btn>
       <v-btn size="small" variant="text" aria-label="Zoom out" :disabled="zoom <= 1" @click="changeZoom(-.3)">−</v-btn>
-      <v-btn size="small" variant="text" aria-label="Reset map view" @click="zoom = 1; pan = { x: 0, y: 0 }">⌖</v-btn>
+      <v-btn size="small" variant="text" aria-label="Reset map view" @click="resetMapView">⌖</v-btn>
     </div>
     <div v-if="selected" class="preview-notice"><span class="live-dot" /> Event preview · intensity-proportional shaking</div>
   </div>
 </template>
+
+<style scoped>
+.capture-mode .shaking{animation:shake var(--speed) ease-in-out infinite alternate!important}
+.capture-mode .prefecture-halo{animation:breathe 3s ease-in-out infinite!important}
+.capture-mode .pulse-ring{animation:pulse 3.4s ease-out infinite!important;animation-delay:var(--delay)!important}
+.capture-mode .pulse-ring.second{animation-delay:calc(var(--delay) - 1.7s)!important}
+</style>
