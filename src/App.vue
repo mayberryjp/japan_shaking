@@ -184,7 +184,7 @@ onUnmounted(() => {
   <v-app>
     <div class="site-shell">
       <header class="site-header">
-        <a class="brand" href="#" aria-label="Yure home" @click.prevent="navigate('map')">
+        <a class="brand" href="/" aria-label="Yure home">
           <span class="brand-mark"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="17" fill="currentColor"/><path d="M2 19h8l4-8 6 16 4-11 3 3h7" fill="none" stroke="#f5f3ed" stroke-width="1.8"/></svg></span>
           <span class="brand-name">YURE<span class="brand-ja">揺れ</span></span>
           <span class="brand-divider" /><span class="brand-caption">JAPAN<br>SEISMIC ATLAS</span>
