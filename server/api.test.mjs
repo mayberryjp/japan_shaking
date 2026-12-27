@@ -27,6 +27,10 @@ test('receiver database is read-only and uses latest prefecture reports', async 
   const eid = '20261226164428'
   const timestamp = new Date(now - 1000).toISOString()
   writer.prepare('INSERT INTO earthquakes (eid, magnitude, region, observed_at) VALUES (?, ?, ?, ?)').run(eid, 'unknown', 'Noto', timestamp)
+  const insertEvent = writer.prepare('INSERT INTO earthquakes (eid, magnitude, region, observed_at) VALUES (?, ?, ?, ?)')
+  for (const [id, age] of [['old-90', 90], ['old-180', 180]]) {
+    insertEvent.run(id, '4.0', 'Noto', new Date(now - age * 86400000).toISOString())
+  }
   const insert = writer.prepare("INSERT INTO prefecture_observations (eid, prefecture, intensity, source, reported_at, report_marker) VALUES (?, ?, ?, 'test', ?, '')")
   insert.run(eid, 'Fukushima', 3, '2026-01-01T00:00:00Z')
   insert.run(eid, 'Fukushima', 5, '2026-01-02T00:00:00Z')
@@ -65,6 +69,11 @@ test('receiver database is read-only and uses latest prefecture reports', async 
   const linked = await (await fetch(url.replace('?days=7', `/${eid}`))).json()
   assert.deepEqual(linked.event, updated.events[0])
   assert.equal((await fetch(url.replace('?days=7', '/missing'))).status, 404)
+  for (const [days, ids] of [[90, [eid, 'old-90']], [180, [eid, 'old-90', 'old-180']]]) {
+    const response = await fetch(url.replace('days=7', `days=${days}`))
+    assert.equal(response.status, 200)
+    assert.deepEqual((await response.json()).events.map(event => event.id), ids)
+  }
 })
 
 test('capture snapshots reject mismatched IDs, demo data and invalid report fields', () => {
@@ -91,7 +100,7 @@ test('time windows, observation joins, boundaries, and invalid input', async t =
   const now = Date.now()
   database.db.exec('DELETE FROM observations; DELETE FROM earthquakes')
   const insert = database.db.prepare('INSERT INTO earthquakes VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-  for (const [id, age] of [[1, 0], [2, 1], [3, 6], [4, 29], [5, 364], [6, 366], [7, -1]]) {
+  for (const [id, age] of [[1, 0], [2, 1], [3, 6], [4, 29], [5, 364], [6, 366], [7, -1], [8, 90], [9, 91], [10, 180], [11, 181]]) {
     insert.run(id, new Date(now - age * 86400000).toISOString(), 'Test coast', 'テスト沖', 37, 141, 20, 4.5)
   }
   database.db.exec("INSERT INTO observations VALUES (1, '福島県', 4), (1, '宮城県', 2), (2, '福島県', 2), (3, '北海道', 7)")
@@ -102,7 +111,7 @@ test('time windows, observation joins, boundaries, and invalid input', async t =
   const health = await fetch(`http://127.0.0.1:${server.address().port}/api/health`)
   assert.equal(health.status, 200)
   assert.deepEqual(await health.json(), { status: 'ok' })
-  for (const [days, ids] of [[1, [1, 2]], [7, [1, 2, 3]], [30, [1, 2, 3, 4]], [365, [1, 2, 3, 4, 5]]]) {
+  for (const [days, ids] of [[1, [1, 2]], [7, [1, 2, 3]], [30, [1, 2, 3, 4]], [90, [1, 2, 3, 4, 8]], [180, [1, 2, 3, 4, 8, 9, 10]], [365, [1, 2, 3, 4, 8, 9, 10, 11, 5]]]) {
     const response = await fetch(`${url}?days=${days}`)
     assert.equal(response.status, 200)
     const body = await response.json()

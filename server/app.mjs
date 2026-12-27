@@ -104,8 +104,8 @@ export function createApp({ db, demo, receiver }, clock = () => Date.now()) {
   })
   app.get('/api/earthquakes', (req, res, next) => {
     const days = Number(req.query.days ?? 7)
-    if (!['1', '7', '30', '365'].includes(String(req.query.days ?? '7'))) {
-      return res.status(400).json({ error: 'days must be 1, 7, 30, or 365' })
+    if (!['1', '7', '30', '90', '180', '365'].includes(String(req.query.days ?? '7'))) {
+      return res.status(400).json({ error: 'days must be 1, 7, 30, 90, 180, or 365' })
     }
     try {
       const end = new Date(clock()).toISOString()

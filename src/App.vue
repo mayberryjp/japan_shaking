@@ -230,7 +230,7 @@ onUnmounted(() => {
               <div class="history-filters">
                 <label class="filter-row"><span>Prefecture</span><select v-model="prefecture" aria-label="Affected prefecture"><option value="">All prefectures</option><option v-for="(english, japanese) in prefectureNames" :key="japanese" :value="japanese">{{ english }} · {{ japanese }}</option></select></label>
                 <label class="filter-row"><span>Magnitude</span><select v-model.number="minimum" aria-label="Minimum magnitude"><option :value="0">All magnitudes</option><option :value="3">M 3+</option><option :value="4">M 4+</option><option :value="5">M 5+</option><option :value="6">M 6+</option></select></label>
-                <label class="filter-row"><span>Time window</span><select v-model.number="days" aria-label="Earthquake time window"><option v-for="period in [1, 7, 30, 365]" :key="period" :value="period">{{ period === 1 ? '24 hours' : `${period} days` }}</option></select></label>
+                <label class="filter-row"><span>Time window</span><select v-model.number="days" aria-label="Earthquake time window"><option v-for="period in [1, 7, 30, 90, 180, 365]" :key="period" :value="period">{{ period === 1 ? '24 hours' : `${period} days` }}</option></select></label>
               </div>
               <div class="search-row"><span aria-hidden="true">⌕</span><input v-model="search" aria-label="Search locations or affected prefectures" placeholder="Place or prefecture · 東京 / Tokyo" /></div>
               <div class="table-hint">Hover to preview · Click to pin</div>
