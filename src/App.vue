@@ -223,7 +223,7 @@ onUnmounted(() => {
                 <div><span class="stat-value"><span class="magnitude-prefix">M</span>{{ loading ? '—' : strongest }}</span><span class="stat-label">Largest magnitude</span></div>
                 <div><span class="stat-value">{{ loading ? '—' : Object.keys(aggregate).length }}<span class="stat-unit">/ 47</span></span><span class="stat-label">Prefectures affected</span></div>
               </div>
-              <JapanMap ref="map" :events="events" :selected="selected" :focused="focused" :loading="loading" :motion="motion" :labels="labels" :capture="captureMode" :snapshot="snapshot" @select="togglePin" />
+              <JapanMap ref="map" :events="events" :selected="selected" :focused="focused" :pinned="pinned" :loading="loading" :motion="motion" :labels="labels" :capture="captureMode" :snapshot="snapshot" @select="togglePin" />
               <div v-if="liveAlert" class="live-alert" role="status">
                 <div><strong>{{ payload?.demo ? 'New demo event' : 'New earthquake' }}</strong><span v-if="liveAlert.count > 1"> · {{ liveAlert.count }} new events</span></div>
                 <div>{{ liveAlert.event.location }} · M{{ liveAlert.event.magnitude == null ? '—' : liveAlert.event.magnitude.toFixed(1) }}</div>

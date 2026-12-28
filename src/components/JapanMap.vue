@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { geoMercator, geoPath, geoGraticule } from 'd3-geo'
 import { aggregatePrefectures, eventDateFormatter, timeFormatter, fitMapBounds, pinchMapView, intensityColor, intensityLabels, prefectureNames } from '../utils'
 
-const props = defineProps({ events: { type: Array, required: true }, selected: Object, focused: Object, loading: Boolean, motion: Boolean, capture: Boolean, snapshot: Object, labels: { type: Array, default: () => intensityLabels } })
+const props = defineProps({ events: { type: Array, required: true }, selected: Object, focused: Object, pinned: Object, loading: Boolean, motion: Boolean, capture: Boolean, snapshot: Object, labels: { type: Array, default: () => intensityLabels } })
 const emit = defineEmits(['select'])
 const features = ref([])
 const error = ref('')
@@ -12,6 +12,7 @@ const renderedSnapshot = ref(null)
 let renderVersion = 0
 const hovered = ref(null)
 const stage = ref(null)
+const viewport = ref(null)
 const tooltip = ref(null)
 const tooltipPosition = ref({ left: '12px', top: '12px' })
 const overview = { zoom: 1, pan: { x: 0, y: 0 } }
@@ -34,11 +35,13 @@ const points = computed(() => (props.selected ? [props.selected] : props.events)
   const coordinates = (event.latitude < 30 ? insetProjection : projection)([event.longitude, event.latitude])
   return { ...event, source: event, x: coordinates[0], y: coordinates[1] }
 }))
+function eventLabel(event) {
+  return { name: event.location_ja || event.location, english: event.location_ja ? event.location : '', intensity: event.max_intensity, event, caption: 'Epicenter', timeLabel: 'Event time' }
+}
 const label = computed(() => {
   if (!hovered.value) return null
   if (hovered.value.type === 'event') {
-    const event = hovered.value.event
-    return { name: event.location_ja || event.location, english: event.location_ja ? event.location : '', intensity: event.max_intensity, event, caption: 'Epicenter', timeLabel: 'Event time' }
+    return eventLabel(hovered.value.event)
   }
   const name = hovered.value.name
   const observations = (props.selected ? [props.selected] : props.events).flatMap(event => {
@@ -53,15 +56,26 @@ const label = computed(() => {
     timeLabel: props.selected ? 'Event time' : 'Strongest event',
   }
 })
+const cards = computed(() => [
+  ...(props.pinned ? [{ kind: 'pinned', label: eventLabel(props.pinned) }] : []),
+  ...(label.value ? [{ kind: 'hover', label: label.value }] : []),
+])
+function setTooltip(element) {
+  tooltip.value = element
+}
 function positionTooltip(clientX, clientY) {
-  if (!stage.value || !tooltip.value) return
-  const bounds = stage.value.getBoundingClientRect()
+  if (!viewport.value || !tooltip.value) return
+  const bounds = viewport.value.getBoundingClientRect()
   const card = tooltip.value.getBoundingClientRect()
   const left = Math.max(12, Math.min(clientX - bounds.left + 18, bounds.width - card.width - 12))
   const top = Math.max(12, Math.min(clientY - bounds.top + 18, bounds.height - card.height - 12))
   tooltipPosition.value = { left: `${left}px`, top: `${top}px` }
 }
 async function showTooltip(value, event) {
+  if (value.type === 'event' && String(value.event.id) === String(props.pinned?.id)) {
+    hovered.value = null
+    return
+  }
   hovered.value = value
   const bounds = event.currentTarget.getBoundingClientRect()
   const x = event.type === 'focus' ? bounds.right : event.clientX
@@ -234,6 +248,7 @@ onUnmounted(invalidateSnapshot)
 <template>
   <div ref="stage" class="map-stage" :class="{ 'motion-off': !motion && !capture, 'is-previewing': selected, 'capture-mode': capture }"
     :data-event-id="renderedSnapshot?.id" :data-event-snapshot="renderedSnapshot?.json">
+    <div ref="viewport" class="map-viewport">
     <div v-if="error" class="map-error" role="alert">{{ error }} <v-btn variant="text" @click="loadMap">Retry map</v-btn></div>
     <svg v-else viewBox="0 0 940 700" role="img" aria-label="Interactive map of Japan's 47 prefectures and earthquake epicenters"
       @wheel="wheelZoom" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerleave="hovered = null" @keydown.esc="hovered = null" @pointerup="pointerEnd" @pointercancel="pointerEnd" @lostpointercapture="pointerEnd">
@@ -274,7 +289,7 @@ onUnmounted(invalidateSnapshot)
           <g v-for="(point, index) in points" :key="point.id" :transform="`translate(${point.x}, ${point.y})`"
             class="epicenter" :class="{ 'selected-epicenter': selected }" :style="{ '--epicenter-color': intensityColor(point.max_intensity), '--delay': `${index * -.29}s` }"
             data-epicenter tabindex="0" role="button" :aria-label="`${point.location}, magnitude ${point.magnitude ?? 'unknown'}. Preview shaking`"
-            :aria-describedby="hovered?.event?.id === point.id ? 'map-tooltip' : undefined"
+            :aria-describedby="String(pinned?.id) === String(point.id) ? 'map-selected-details' : hovered?.event?.id === point.id ? 'map-tooltip' : undefined"
             @mouseenter="showTooltip({ type: 'event', event: point }, $event)" @mouseleave="hovered = null"
             @focus="showTooltip({ type: 'event', event: point }, $event)" @blur="hovered = null"
             @click="selectEpicenter(point, $event)" @keydown.enter.prevent="emit('select', point.source)" @keydown.space.prevent="emit('select', point.source)">
@@ -289,26 +304,40 @@ onUnmounted(invalidateSnapshot)
       <g transform="translate(756 658)" class="scale"><path :d="`M0-5V0H${scaleWidth}V-5M${scaleWidth / 2} 0V-4`" fill="none" stroke="#74847d"/><text x="0" y="15">0</text><text :x="scaleWidth" y="15" text-anchor="end">~{{ Math.round(200 / zoom) }} km</text></g>
     </svg>
     <div class="map-coordinate">日本列島 <span>36° N &nbsp; 138° E</span></div>
-    <div v-if="label" id="map-tooltip" ref="tooltip" class="map-tooltip" role="tooltip" :style="{ ...tooltipPosition, '--tooltip-accent': intensityColor(label.intensity) }">
-      <div class="tooltip-caption"><i />{{ label.caption }}</div>
-      <div class="tooltip-heading"><div><strong>{{ label.name }}</strong><span>{{ label.english }}</span></div><div class="tooltip-intensity"><span>JMA</span><b>{{ labels[label.intensity] }}</b></div></div>
-      <template v-if="label.event">
-        <div class="tooltip-event"><span>{{ label.timeLabel }}</span><time :datetime="label.event.occurred_at">{{ eventDateFormatter.format(new Date(label.event.occurred_at)) }}<strong>{{ timeFormatter.format(new Date(label.event.occurred_at)) }} <small>JST</small></strong></time></div>
-        <div class="tooltip-footer"><span>M{{ label.event.magnitude == null ? '—' : label.event.magnitude.toFixed(1) }} <template v-if="label.event.depth_km != null"><i /> {{ label.event.depth_km }} km deep</template></span><span>{{ label.event.location }}</span></div>
-      </template>
-
-      <p v-else class="tooltip-empty">{{ selected ? 'No observation for this event.' : 'No observations in this time window.' }}</p>
-    </div>
     <div class="map-zoom">
       <v-btn size="small" variant="text" aria-label="Zoom in" :disabled="zoom >= 8" @click="changeZoom(.3)">+</v-btn>
       <v-btn size="small" variant="text" aria-label="Zoom out" :disabled="zoom <= 1" @click="changeZoom(-.3)">−</v-btn>
       <v-btn size="small" variant="text" aria-label="Reset map view" @click="resetMapView">⌖</v-btn>
     </div>
     <div v-if="selected" class="preview-notice"><span class="live-dot" /> Event preview · intensity-proportional shaking</div>
+    </div>
+    <div v-for="card in cards" :id="card.kind === 'pinned' ? 'map-selected-details' : 'map-tooltip'" :key="card.kind"
+      :ref="card.kind === 'hover' ? setTooltip : undefined" class="map-tooltip" :class="{ 'pinned-details': card.kind === 'pinned' }"
+      :role="card.kind === 'pinned' ? 'region' : 'tooltip'" :aria-label="card.kind === 'pinned' ? 'Selected earthquake details' : undefined"
+      :style="{ ...(card.kind === 'hover' ? tooltipPosition : {}), '--tooltip-accent': intensityColor(card.label.intensity) }">
+      <div class="tooltip-caption"><i />{{ card.label.caption }}</div>
+      <div class="tooltip-heading"><div><strong>{{ card.label.name }}</strong><span>{{ card.label.english }}</span></div><div class="tooltip-intensity"><span>JMA</span><b>{{ labels[card.label.intensity] }}</b></div></div>
+      <template v-if="card.label.event">
+        <div class="tooltip-event"><span>{{ card.label.timeLabel }}</span><time :datetime="card.label.event.occurred_at">{{ eventDateFormatter.format(new Date(card.label.event.occurred_at)) }}<strong>{{ timeFormatter.format(new Date(card.label.event.occurred_at)) }} <small>JST</small></strong></time></div>
+        <div class="tooltip-footer"><span>M{{ card.label.event.magnitude == null ? '—' : card.label.event.magnitude.toFixed(1) }} <template v-if="card.label.event.depth_km != null"><i /> {{ card.label.event.depth_km }} km deep</template></span><span>{{ card.label.event.location }}</span></div>
+      </template>
+
+      <p v-else class="tooltip-empty">{{ selected ? 'No observation for this event.' : 'No observations in this time window.' }}</p>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.map-viewport{position:relative;display:flex;align-items:center;align-self:stretch;flex:1;min-width:0}
+.map-viewport>svg{display:block;width:100%;max-height:637px;touch-action:none}
+.pinned-details{top:12px;right:12px}
+@media(min-width:741px){.map-viewport>svg{max-height:min(100%,637px)}}
+@media(max-width:740px){
+  .map-stage{flex-direction:column;align-items:stretch}
+  .map-viewport{flex:none;min-height:300px}
+  .map-viewport>svg{max-height:540px}
+  .pinned-details{position:relative;top:auto;right:auto;width:auto;max-width:none;margin:0 12px 12px}
+}
 .capture-mode .shaking{animation:shake var(--speed) ease-in-out infinite alternate!important}
 .capture-mode .prefecture-halo{animation:breathe 3s ease-in-out infinite!important}
 .capture-mode .pulse-ring{animation:pulse 3.4s ease-out infinite!important;animation-delay:var(--delay)!important}
