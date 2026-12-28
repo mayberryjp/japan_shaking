@@ -8,7 +8,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve('index.html'),
-        history: resolve('history/index.html'),
         about: resolve('about/index.html'),
         contact: resolve('contact/index.html'),
       },

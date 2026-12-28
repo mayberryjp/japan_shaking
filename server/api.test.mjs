@@ -12,7 +12,7 @@ test('sitemap pages have matching canonical URLs and crawlable content', () => {
   const sitemap = readFileSync('public/sitemap.xml', 'utf8')
   const urls = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(match => match[1])
   assert.deepEqual(urls, [
-    'https://yure.fyi/', 'https://yure.fyi/history/', 'https://yure.fyi/about/', 'https://yure.fyi/contact/',
+    'https://yure.fyi/', 'https://yure.fyi/about/', 'https://yure.fyi/contact/',
   ])
   for (const url of urls.slice(1)) {
     const path = new URL(url).pathname.slice(1)

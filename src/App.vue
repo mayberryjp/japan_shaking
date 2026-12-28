@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import JapanMap from './components/JapanMap.vue'
 import CookieConsent from './components/CookieConsent.vue'
 import AffiliateAd from './components/AffiliateAd.vue'
@@ -16,10 +16,10 @@ const pinned = ref(null)
 const liveEvent = ref(null)
 const liveAlert = ref(null)
 const liveError = ref('')
-const pageFromPath = () => window.location.pathname.match(/^\/(history|about|contact)\/?$/)?.[1] || 'map'
+const pageFromPath = () => window.location.pathname.match(/^\/(about|contact)\/?$/)?.[1] || 'map'
 const page = ref(pageFromPath())
-const isAtlasPage = computed(() => page.value === 'map' || page.value === 'history')
-let selectionReturnPath = page.value === 'history' ? '/history/' : '/'
+const isAtlasPage = computed(() => page.value === 'map')
+let selectionReturnPath = '/'
 const routeEventId = ref(window.location.pathname.match(/^\/(\d{14})\/?$/)?.[1] || '')
 const captureMode = computed(() => Boolean(routeEventId.value))
 const selected = computed(() => captureMode.value ? pinned.value : hovering.value || pinned.value || liveEvent.value)
@@ -72,7 +72,7 @@ async function loadEvents() {
     payload.value = data
     liveTracker.reset(data.events)
     liveError.value = ''
-    const segments = page.value === 'history' ? [] : window.location.pathname.split('/').filter(Boolean)
+    const segments = window.location.pathname.split('/').filter(Boolean)
     if (segments.length > 1) throw new Error('Invalid earthquake link.')
     if (segments.length) {
       const eventId = decodeURIComponent(segments[0])
@@ -95,14 +95,14 @@ async function loadEvents() {
   } finally { if (id === requestId) loading.value = false }
 }
 async function refreshEvents() {
-  if (refreshInFlight || loading.value || !payload.value || !['/', '/history/', '/history'].includes(window.location.pathname)) return
+  if (refreshInFlight || loading.value || !payload.value || window.location.pathname !== '/') return
   refreshInFlight = true
   const id = requestId
   try {
     const response = await fetch(`/api/earthquakes?days=${days.value}`, { cache: 'no-store' })
     if (!response.ok) throw new Error(`Earthquake refresh failed (${response.status}).`)
     const data = await response.json()
-    if (id !== requestId || !['/', '/history/', '/history'].includes(window.location.pathname)) return
+    if (id !== requestId || window.location.pathname !== '/') return
     const added = liveTracker.update(data.events)
     payload.value = data
     liveError.value = ''
@@ -118,7 +118,7 @@ async function refreshEvents() {
       }
     }
   } catch (cause) {
-    if (id === requestId && ['/', '/history/', '/history'].includes(window.location.pathname)) {
+    if (id === requestId && window.location.pathname === '/') {
       liveError.value = `${cause.message} Live refresh will retry automatically.`
     }
   } finally { refreshInFlight = false }
@@ -139,7 +139,6 @@ function togglePin(event) {
     hovering.value = null
     liveEvent.value = null
     pinned.value = event
-    selectionReturnPath = page.value === 'history' ? '/history/' : '/'
     updateUrl(`/${encodeURIComponent(event.id)}`)
   }
 }
@@ -151,28 +150,17 @@ function updateUrl(path) {
     updatePageMetadata()
     trackAnalyticsPage()
   }
-  if (!['/', '/history/', '/history'].includes(path)) liveError.value = ''
+  if (path !== '/') liveError.value = ''
 }
 function updatePageMetadata() {
-  const history = page.value === 'history'
-  document.title = history ? 'Earthquake History · YURE' : 'YURE · Japan Seismic Atlas'
-  document.querySelector('meta[name="description"]').setAttribute('content', history
-    ? "Explore Japan's earthquake history by date, magnitude, location and affected prefecture with YURE."
-    : "Yure — an interactive atlas of Japan's seismic history. Explore earthquakes, epicenters, and prefecture-level shaking.")
+  document.title = 'YURE · Japan Seismic Atlas'
+  document.querySelector('meta[name="description"]').setAttribute('content', "Yure — an interactive atlas of Japan's seismic history. Explore earthquakes, epicenters, and prefecture-level shaking.")
   let canonical = document.querySelector('link[rel="canonical"]')
-  if (history) {
-    if (!canonical) {
-      canonical = document.createElement('link')
-      canonical.rel = 'canonical'
-      document.head.append(canonical)
-    }
-    canonical.href = 'https://yure.fyi/history/'
-  } else canonical?.remove()
+  canonical?.remove()
 }
 function handlePopState() {
   page.value = pageFromPath()
-  if (page.value === 'history') selectionReturnPath = '/history/'
-  else if (window.location.pathname === '/') selectionReturnPath = '/'
+  if (window.location.pathname === '/') selectionReturnPath = '/'
   if (isAtlasPage.value) updatePageMetadata()
   trackAnalyticsPage()
   if (isAtlasPage.value) loadEvents()
@@ -194,7 +182,6 @@ watch([prefecture, minimum], clearSelection)
 onMounted(() => {
   window.addEventListener('popstate', handlePopState)
   if (isAtlasPage.value) loadEvents()
-  if (page.value === 'history') nextTick(() => tableSection.value?.scrollIntoView({ block: 'start' }))
   refreshTimer = window.setInterval(refreshEvents, 30000)
 })
 onUnmounted(() => {
@@ -214,7 +201,6 @@ onUnmounted(() => {
         </a>
         <nav class="main-nav" aria-label="Main navigation">
           <a href="/" :class="{ active: page === 'map' }">Map <span>地図</span></a>
-          <a href="/history/" :class="{ active: page === 'history' }">History <span>記録</span></a>
           <a href="/about/" :class="{ active: page === 'about' }">About <span>概要</span></a>
           <a href="/contact/" :class="{ active: page === 'contact' }">Contact <span lang="ja">お問い合わせ</span></a>
           <a class="affiliate-nav" href="https://hb.afl.rakuten.co.jp/hgc/5b867c51.6c760c01.5b867c52.ab207a1d/?pc=http%3A%2F%2Fwww.rakuten.co.jp%2Fat-rescue%2F&amp;link_type=text&amp;ut=eyJwYWdlIjoic2hvcCIsInR5cGUiOiJ0ZXh0IiwiY29sIjoxLCJjYXQiOjEsImJhbiI6Im5hbWUiLCJhbXAiOmZhbHNlfQ%3D%3D" target="_blank" rel="nofollow sponsored noopener">Disaster preparedness supplies <span lang="ja">防災用品</span> <small>Ad</small></a>
@@ -223,15 +209,11 @@ onUnmounted(() => {
 
       <main>
         <section v-if="isAtlasPage" id="atlas" class="atlas-section">
-          <div v-if="page === 'history'" class="history-page-intro">
-            <h1>Japan earthquake history</h1>
-            <p>Explore recorded earthquakes by location, magnitude, time window, and affected prefecture.</p>
-          </div>
           <div v-if="error" class="data-error" role="alert"><span>{{ error }}</span><v-btn variant="outlined" size="small" @click="loadEvents">Retry</v-btn></div>
           <div v-if="liveError" class="data-error" role="status"><span>{{ liveError }}</span><v-btn variant="outlined" size="small" @click="refreshEvents">Retry</v-btn></div>
           <div class="workspace-grid" :aria-busy="loading">
             <div class="map-panel">
-              <div class="map-title section-title"><component :is="page === 'history' ? 'h2' : 'h1'">Japan earthquakes <span lang="ja">日本の地震</span></component></div>
+              <div class="map-title section-title"><h1>Japan earthquakes <span lang="ja">日本の地震</span></h1></div>
               <div class="map-topline">
                 <div class="map-heading"><span class="live-dot" /><strong>{{ selected ? 'EARTHQUAKE REPLAY' : 'SEISMIC ACTIVITY' }}</strong><span class="map-range">{{ selected ? dateFormatter.format(new Date(selected.occurred_at)) : `PAST ${days === 1 ? '24 HOURS' : `${days} DAYS`}` }}</span></div>
                 <span v-if="payload?.demo || loading || error" class="demo-label">{{ payload?.demo ? 'DEMONSTRATION DATA' : loading ? 'CONNECTING…' : 'DATA UNAVAILABLE' }}</span>
@@ -292,7 +274,7 @@ onUnmounted(() => {
           <p>YURE reads a local SQLite earthquake archive; some installations use synthetic demonstration data. All displayed times are Japan Standard Time. The atlas checks for new records every 30 seconds, but is not an early-warning service. Automatic refresh pauses on event links.</p>
           <p>Administrative geometry: MLIT National Land Numerical Information, simplified by SmartNews Media Research Institute. The Okinawa inset shows the main island region; remote islands are omitted from this display. Borders are for visualization, not legal or navigational use.</p>
           <p>JMA scale: 1, 2, 3, 4, 5−, 5+, 6−, 6+, 7. Missing observations are shown as unknown, never as measured zero.</p>
-          <p><a href="/history/">Explore earthquake history</a> · <a href="/contact/">Contact YURE</a></p>
+          <p><a href="/contact/">Contact YURE</a></p>
         </section>
         <section v-else class="info-page">
           <h1>Contact YURE <span lang="ja">お問い合わせ</span></h1>
@@ -320,16 +302,12 @@ onUnmounted(() => {
 .info-page h1{font-size:26px;color:#2c342e}.info-page h1 span{font-size:13px;color:#586454}
 .info-page h2{font-size:18px;margin:24px 0 6px;color:#2c342e}
 .info-page p{margin:12px 0}.info-page a{text-decoration:underline}
-.history-page-intro{padding:8px 0 16px;color:#455442}
-.history-page-intro h1{font-size:24px;color:#2c342e}
-.history-page-intro p{font-size:14px;margin-top:4px}
 .affiliate-nav small{font-size:10px;color:#586454}
 .affiliate-placement{display:grid;grid-template-columns:minmax(0,1fr) 370px;padding-top:20px}
 .affiliate-placement>*{grid-column:2}
 @media(min-width:1201px){.site-shell{width:95%;padding:0}}
 @media(min-width:1300px){
   .atlas-section{display:grid;grid-template-columns:minmax(0,1fr) 260px;column-gap:20px;align-items:start}
-  .atlas-section>.history-page-intro,.atlas-section>.data-error{grid-column:1/-1}
   .affiliate-placement{display:block;padding-top:0}
 }
 @media(max-width:1200px){.affiliate-placement{grid-template-columns:minmax(0,1fr) 330px}}

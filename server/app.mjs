@@ -150,7 +150,7 @@ export function createApp({ db, demo, receiver }, clock = () => Date.now()) {
   if (existsSync(dist)) {
     app.use(express.static(dist))
     app.get('/:eventId', (req, res, next) => {
-      if (['api', 'assets', 'data'].includes(req.params.eventId) || !req.accepts('html')) return next()
+      if (['api', 'assets', 'data', 'history'].includes(req.params.eventId) || !req.accepts('html')) return next()
       res.sendFile(resolve(dist, 'index.html'))
     })
   }
