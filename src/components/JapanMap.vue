@@ -129,7 +129,7 @@ function focusEvent() {
   drag = null
   pointers.clear()
   hovered.value = null
-  if (!props.focused) {
+  if (!props.focused || props.pinned) {
     resetMapView()
     return
   }
@@ -146,7 +146,7 @@ function focusEvent() {
   const ratio = zoom.value / view.zoom
   pan.value = { x: view.pan.x * ratio, y: view.pan.y * ratio }
 }
-watch([() => props.focused, features], focusEvent, { immediate: true })
+watch([() => props.focused, () => props.pinned, features], focusEvent, { immediate: true })
 function resetMapView() {
   zoom.value = overview.zoom
   pan.value = { ...overview.pan }
