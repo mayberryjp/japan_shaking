@@ -7,10 +7,10 @@ import { prefectureNames } from '../src/utils.js'
 const receiverPrefectures = new Map(Object.entries(prefectureNames).map(([ja, en]) => [en.toLowerCase(), ja]))
 const receiverIntensity = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 7, 7: 9 }
 
-function readReceiverEvents(db, start, end, id) {
+function readReceiverEvents(db, start, end, id, minimum) {
   db.exec('BEGIN')
   try {
-    const events = readReceiverSnapshot(db, start, end, id)
+    const events = readReceiverSnapshot(db, start, end, id, minimum)
     db.exec('COMMIT')
     return events
   } catch (error) {
@@ -19,7 +19,7 @@ function readReceiverEvents(db, start, end, id) {
   }
 }
 
-function readReceiverSnapshot(db, start, end, id) {
+function readReceiverSnapshot(db, start, end, id, minimum) {
   const condition = id === undefined
     ? 'julianday(observed_at) >= julianday(?) AND julianday(observed_at) <= julianday(?)'
     : 'eid = ?'
@@ -37,7 +37,7 @@ function readReceiverSnapshot(db, start, end, id) {
       latitude: row.latitude, longitude: row.longitude, depth_km: null, magnitude,
       max_intensity: 0, observations: [],
     }
-  })
+  }).filter(event => minimum === undefined || event.magnitude !== null && event.magnitude >= minimum)
   const byId = new Map(events.map(event => [event.id, event]))
   const observations = db.prepare(`
     WITH latest AS (
@@ -46,12 +46,14 @@ function readReceiverSnapshot(db, start, end, id) {
         ORDER BY julianday(o.reported_at) DESC, o.report_marker DESC, o.id DESC
       ) AS revision
       FROM prefecture_observations o JOIN earthquakes e ON e.eid = o.eid
-      WHERE ${id === undefined
-        ? 'julianday(e.observed_at) >= julianday(?) AND julianday(e.observed_at) <= julianday(?)'
-        : 'e.eid = ?'}
+      WHERE ${minimum !== undefined
+        ? 'e.eid IN (SELECT value FROM json_each(?))'
+        : id === undefined
+          ? 'julianday(e.observed_at) >= julianday(?) AND julianday(e.observed_at) <= julianday(?)'
+          : 'e.eid = ?'}
     )
     SELECT eid, prefecture, intensity FROM latest WHERE revision = 1
-  `).all(...parameters)
+  `).all(...(minimum === undefined ? parameters : [JSON.stringify(events.map(event => event.id))]))
   for (const row of observations) {
     const prefecture = receiverPrefectures.get(row.prefecture.toLowerCase())
     const intensity = receiverIntensity[row.intensity]
@@ -70,11 +72,11 @@ function readReceiverSnapshot(db, start, end, id) {
   return events
 }
 
-function readArchiveEvents(db, start, end, id) {
+function readArchiveEvents(db, start, end, id, minimum) {
   const condition = id === undefined
-    ? 'julianday(e.occurred_at) >= julianday(?) AND julianday(e.occurred_at) <= julianday(?)'
+    ? `julianday(e.occurred_at) >= julianday(?) AND julianday(e.occurred_at) <= julianday(?)${minimum === undefined ? '' : ' AND e.magnitude >= ?'}`
     : 'e.id = ?'
-  const parameters = id === undefined ? [start, end] : [id]
+  const parameters = id === undefined ? [start, end, ...(minimum === undefined ? [] : [minimum])] : [id]
   const events = db.prepare(`
     SELECT e.*, COALESCE(MAX(o.intensity), 0) AS max_intensity
     FROM earthquakes e LEFT JOIN observations o ON o.earthquake_id = e.id
@@ -107,15 +109,21 @@ export function createApp({ db, demo, receiver }, clock = () => Date.now()) {
     if (!['1', '7', '30', '90', '180', '365'].includes(String(req.query.days ?? '7'))) {
       return res.status(400).json({ error: 'days must be 1, 7, 30, 90, 180, or 365' })
     }
+    const rawMinimum = req.query.min_magnitude
+    if (rawMinimum !== undefined && (typeof rawMinimum !== 'string' ||
+      !/^[+-]?\d+(?:\.\d+)?$/.test(rawMinimum) || !Number.isFinite(Number(rawMinimum)))) {
+      return res.status(400).json({ error: 'min_magnitude must be a finite number' })
+    }
+    const minimum = rawMinimum === undefined ? undefined : Number(rawMinimum)
     try {
       const end = new Date(clock()).toISOString()
       const start = new Date(clock() - days * 86400000).toISOString()
       if (receiver) {
-        return res.json({ demo, days, start, end, prefectures, intensity_ambiguous: true, events: readReceiverEvents(db, start, end) })
+        return res.json({ demo, days, start, end, prefectures, intensity_ambiguous: true, events: readReceiverEvents(db, start, end, undefined, minimum) })
       }
       res.json({
         demo, days, start, end, prefectures,
-        events: readArchiveEvents(db, start, end),
+        events: readArchiveEvents(db, start, end, undefined, minimum),
       })
     } catch (error) { next(error) }
   })

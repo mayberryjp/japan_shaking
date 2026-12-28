@@ -132,6 +132,7 @@
 .map-title{padding:18px 23px 0}
 .map-topline{padding-top:10px}
 .history-filters{display:flex;flex-direction:column;gap:8px;margin:0 23px 10px}
+.filter-note{font-size:12px;line-height:1.4;color:#566650}
 .filter-row{display:flex;align-items:center;gap:12px;min-height:42px;padding:0 10px;border:1px solid #dce0d4;border-radius:4px;background:#f8f8f1;color:#465246;font-size:13px}
 .filter-row span{flex-shrink:0}
 .filter-row select{appearance:auto;flex:1;min-width:0;height:40px;text-align:right;color:#303d30;cursor:pointer}

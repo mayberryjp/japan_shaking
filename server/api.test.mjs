@@ -134,6 +134,18 @@ test('receiver database is read-only and uses latest prefecture reports', async 
     assert.equal(response.status, 200)
     assert.deepEqual((await response.json()).events.map(event => event.id), ids)
   }
+  for (const [id, magnitude] of [['threshold', '4.0'], ['below', '3.9'], ['three', '3.0'], ['below-three', '2.9'], ['invalid', '5.0x'], ['unknown', null]]) {
+    insertEvent.run(id, magnitude, 'Test', timestamp)
+    insert.run(id, 'Tokyo', 4, '2026-01-02T00:00:00Z')
+  }
+  const filtered = await (await fetch(url.replace('days=7', 'days=365&min_magnitude=4'))).json()
+  assert.deepEqual(new Set(filtered.events.map(event => event.id)), new Set(['threshold', 'old-90', 'old-180']))
+  assert.deepEqual(filtered.events.find(event => event.id === 'threshold').observations, [{ prefecture: '東京都', intensity: 4 }])
+  const filtered180 = await (await fetch(url.replace('days=7', 'days=180&min_magnitude=3'))).json()
+  assert.deepEqual(new Set(filtered180.events.map(event => event.id)), new Set(['threshold', 'below', 'three', 'old-90', 'old-180']))
+  assert.deepEqual((await (await fetch(url.replace('days=7', 'days=180&min_magnitude=99'))).json()).events, [])
+  assert.equal((await (await fetch(url.replace('?days=7', '/below'))).json()).event.magnitude, 3.9)
+  assert.equal((await (await fetch(url.replace('days=7', 'days=365'))).json()).events.length, 9)
 })
 
 test('capture snapshots reject mismatched IDs, demo data and invalid report fields', () => {
@@ -183,6 +195,22 @@ test('time windows, observation joins, boundaries, and invalid input', async t =
   }
   for (const invalid of ['0', '8', '3650', 'abc', '1%20OR%201=1', '7&days=30']) {
     assert.equal((await fetch(`${url}?days=${invalid}`)).status, 400)
+  }
+  insert.run(12, new Date(now - 1000).toISOString(), 'At threshold', '', 37, 141, 20, 4)
+  insert.run(13, new Date(now - 1000).toISOString(), 'Below threshold', '', 37, 141, 20, 3.9)
+  insert.run(14, new Date(now - 1000).toISOString(), 'At lower threshold', '', 37, 141, 20, 3)
+  insert.run(15, new Date(now - 1000).toISOString(), 'Below lower threshold', '', 37, 141, 20, 2.9)
+  database.db.exec("INSERT INTO observations VALUES (12, '東京都', 3), (13, '北海道', 2)")
+  const filtered = (await (await fetch(`${url}?days=365&min_magnitude=4`)).json()).events
+  assert.ok(filtered.some(event => event.id === 12 && event.observations[0].prefecture === '東京都'))
+  assert.ok(!filtered.some(event => event.id === 13))
+  const filtered180 = (await (await fetch(`${url}?days=180&min_magnitude=3`)).json()).events
+  assert.ok(filtered180.some(event => event.id === 14))
+  assert.ok(!filtered180.some(event => event.id === 15))
+  assert.ok((await (await fetch(`${url}?days=365`)).json()).events.some(event => event.id === 13))
+  assert.equal((await (await fetch(`${url}/13`)).json()).event.magnitude, 3.9)
+  for (const invalid of ['', 'NaN', '4x', 'Infinity', '4&min_magnitude=5']) {
+    assert.equal((await fetch(`${url}?min_magnitude=${invalid}`)).status, 400)
   }
   const defaultWindow = await (await fetch(url)).json()
   assert.equal(defaultWindow.days, 7)

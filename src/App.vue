@@ -35,6 +35,8 @@ const contactLinks = [
 ]
 const prefecture = ref('')
 const minimum = ref(0)
+const minimumForWindow = computed(() => days.value === 365 ? 4 : days.value === 180 ? 3 : 0)
+const eventsUrl = computed(() => `/api/earthquakes?days=${days.value}${minimumForWindow.value ? `&min_magnitude=${minimumForWindow.value}` : ''}`)
 const tableSection = ref(null)
 let requestId = 0
 let selectionRequestId = 0
@@ -65,7 +67,7 @@ async function loadEvents() {
   liveAlert.value = null
   payload.value = null
   try {
-    const response = await fetch(`/api/earthquakes?days=${days.value}`)
+    const response = await fetch(eventsUrl.value)
     if (!response.ok) throw new Error(`Earthquake data could not be loaded (${response.status}).`)
     const data = await response.json()
     if (id !== requestId) return
@@ -99,7 +101,7 @@ async function refreshEvents() {
   refreshInFlight = true
   const id = requestId
   try {
-    const response = await fetch(`/api/earthquakes?days=${days.value}`, { cache: 'no-store' })
+    const response = await fetch(eventsUrl.value, { cache: 'no-store' })
     if (!response.ok) throw new Error(`Earthquake refresh failed (${response.status}).`)
     const data = await response.json()
     if (id !== requestId || window.location.pathname !== '/') return
@@ -177,7 +179,11 @@ function clearSelection() {
   liveEvent.value = null
   updateUrl(selectionReturnPath)
 }
-watch(days, () => { clearSelection(); loadEvents() })
+watch(days, () => {
+  minimum.value = Math.max(minimum.value, minimumForWindow.value)
+  clearSelection()
+  loadEvents()
+})
 watch([prefecture, minimum], clearSelection)
 onMounted(() => {
   window.addEventListener('popstate', handlePopState)
@@ -243,8 +249,9 @@ onUnmounted(() => {
               <div class="history-heading"><h2>Earthquake history <span lang="ja">地震記録</span></h2><div class="history-actions"><button v-if="focused" class="clear-selection" @click="clearSelection">Clear ×</button><span class="log-count">{{ events.length }}</span></div></div>
               <div class="history-filters">
                 <label class="filter-row"><span>Prefecture</span><select v-model="prefecture" aria-label="Affected prefecture"><option value="">All prefectures</option><option v-for="(english, japanese) in prefectureNames" :key="japanese" :value="japanese">{{ english }} · {{ japanese }}</option></select></label>
-                <label class="filter-row"><span>Magnitude</span><select v-model.number="minimum" aria-label="Minimum magnitude"><option :value="0">All magnitudes</option><option :value="3">M 3+</option><option :value="4">M 4+</option><option :value="5">M 5+</option><option :value="6">M 6+</option></select></label>
+                <label class="filter-row"><span>Magnitude</span><select v-model.number="minimum" aria-label="Minimum magnitude"><option :value="0" :disabled="minimumForWindow > 0">All magnitudes</option><option :value="3" :disabled="minimumForWindow > 3">M 3+</option><option :value="4">M 4+</option><option :value="5">M 5+</option><option :value="6">M 6+</option></select></label>
                 <label class="filter-row"><span>Time window</span><select v-model.number="days" aria-label="Earthquake time window"><option v-for="period in [1, 7, 30, 90, 180, 365]" :key="period" :value="period">{{ period === 1 ? '24 hours' : `${period} days` }}</option></select></label>
+                <p v-if="minimumForWindow" class="filter-note">The {{ days }}-day view is limited to magnitude {{ minimumForWindow }} and above.</p>
               </div>
               <div class="table-hint">Hover to preview · Click to pin</div>
               <div class="event-table-scroll">
@@ -261,7 +268,7 @@ onUnmounted(() => {
                   </tbody>
                 </table>
                 <div v-if="loading" class="empty-state">Loading earthquake records…</div>
-                <div v-else-if="!events.length" class="empty-state">{{ error ? 'Records unavailable. Retry the request above.' : 'No earthquakes match this window and filters.' }}<button v-if="prefecture || minimum" @click="prefecture = ''; minimum = 0">Clear filters ↗</button></div>
+                <div v-else-if="!events.length" class="empty-state">{{ error ? 'Records unavailable. Retry the request above.' : 'No earthquakes match this window and filters.' }}<button v-if="prefecture || minimum > minimumForWindow" @click="prefecture = ''; minimum = minimumForWindow">Clear filters ↗</button></div>
               </div>
               <div class="table-footer"><span>{{ events.length }} events in this window</span><span>ALL TIMES JST <span class="tiny-clock">◷</span></span></div>
             </aside>
