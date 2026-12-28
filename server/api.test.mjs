@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from './app.mjs'
 import { openDatabase } from './db.mjs'
-import { aggregatePrefectures, createEventSnapshot, fitMapBounds, pinchMapView, matchesEarthquake } from '../src/utils.js'
+import { aggregatePrefectures, createEventSnapshot, fitMapBounds, mapViewportBounds, pinchMapView, matchesEarthquake } from '../src/utils.js'
 
 test('sitemap pages have matching canonical URLs and crawlable content', () => {
   const sitemap = readFileSync('public/sitemap.xml', 'utf8')
@@ -210,6 +210,12 @@ test('map fits the full affected area with padding and resets without bounds', (
   }
   assert.equal(fitMapBounds([[[125, 560], [127, 562]]]).zoom, 8)
   assert.deepEqual(fitMapBounds([]), { zoom: 1, pan: { x: 0, y: 0 } })
+})
+
+test('map clipping bounds cover wide and tall SVG viewports', () => {
+  assert.deepEqual(mapViewportBounds(1600, 700), { x: -330, y: 0, width: 1600, height: 700 })
+  assert.deepEqual(mapViewportBounds(940, 1400), { x: 0, y: -350, width: 940, height: 1400 })
+  assert.deepEqual(mapViewportBounds(0, 0), { x: 0, y: 0, width: 940, height: 700 })
 })
 
 test('pinch zoom preserves the map point under the fingers and follows their midpoint', () => {

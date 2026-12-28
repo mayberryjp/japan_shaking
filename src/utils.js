@@ -45,6 +45,13 @@ export function aggregatePrefectures(events) {
   }
   return result
 }
+export function mapViewportBounds(width, height) {
+  if (!(width > 0 && height > 0)) return { x: 0, y: 0, width: 940, height: 700 }
+  const scale = Math.min(width / 940, height / 700)
+  const visibleWidth = width / scale
+  const visibleHeight = height / scale
+  return { x: (940 - visibleWidth) / 2, y: (700 - visibleHeight) / 2, width: visibleWidth, height: visibleHeight }
+}
 export function fitMapBounds(bounds) {
   if (!bounds.length) return { zoom: 1, pan: { x: 0, y: 0 } }
   const x0 = Math.min(...bounds.map(bound => bound[0][0]))

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { geoMercator, geoPath, geoGraticule } from 'd3-geo'
-import { aggregatePrefectures, eventDateFormatter, timeFormatter, fitMapBounds, pinchMapView, intensityColor, intensityLabels, prefectureNames } from '../utils'
+import { aggregatePrefectures, eventDateFormatter, timeFormatter, fitMapBounds, mapViewportBounds, pinchMapView, intensityColor, intensityLabels, prefectureNames } from '../utils'
 
 const props = defineProps({ events: { type: Array, required: true }, selected: Object, focused: Object, pinned: Object, loading: Boolean, motion: Boolean, capture: Boolean, snapshot: Object, labels: { type: Array, default: () => intensityLabels } })
 const emit = defineEmits(['select'])
@@ -13,6 +13,8 @@ let renderVersion = 0
 const hovered = ref(null)
 const stage = ref(null)
 const viewport = ref(null)
+const svg = ref(null)
+const visibleBounds = ref(mapViewportBounds(0, 0))
 const tooltip = ref(null)
 const tooltipPosition = ref({ left: '12px', top: '12px' })
 const overview = { zoom: 1, pan: { x: 0, y: 0 } }
@@ -84,6 +86,14 @@ async function showTooltip(value, event) {
   positionTooltip(x, y)
 }
 watch(() => props.events, () => { hovered.value = null })
+watch(svg, (element, _previous, onCleanup) => {
+  if (!element) return
+  const observer = new ResizeObserver(([entry]) => {
+    visibleBounds.value = mapViewportBounds(entry.contentRect.width, entry.contentRect.height)
+  })
+  observer.observe(element)
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
 const cities = [
   { name: 'SAPPORO', ja: '札幌', coordinate: [141.35, 43.06] },
   { name: 'SENDAI', ja: '仙台', coordinate: [140.87, 38.27] },
@@ -129,7 +139,7 @@ function focusEvent() {
   drag = null
   pointers.clear()
   hovered.value = null
-  if (!props.focused || props.pinned) {
+  if (!props.focused) {
     resetMapView()
     return
   }
@@ -146,7 +156,7 @@ function focusEvent() {
   const ratio = zoom.value / view.zoom
   pan.value = { x: view.pan.x * ratio, y: view.pan.y * ratio }
 }
-watch([() => props.focused, () => props.pinned, features], focusEvent, { immediate: true })
+watch([() => props.focused, features], focusEvent, { immediate: true })
 function resetMapView() {
   zoom.value = overview.zoom
   pan.value = { ...overview.pan }
@@ -221,7 +231,7 @@ function invalidateSnapshot() {
   stage.value?.removeAttribute('data-event-snapshot')
 }
 defineExpose({ invalidateSnapshot })
-watch([() => props.snapshot, () => props.selected, () => props.events, () => props.loading, () => props.capture, features, error, mapLoading], async () => {
+watch([() => props.snapshot, () => props.selected, () => props.events, () => props.loading, () => props.capture, features, error, mapLoading, visibleBounds], async () => {
   invalidateSnapshot()
   const version = renderVersion
   if (!props.capture || !props.snapshot || props.loading || mapLoading.value || error.value ||
@@ -250,14 +260,14 @@ onUnmounted(invalidateSnapshot)
     :data-event-id="renderedSnapshot?.id" :data-event-snapshot="renderedSnapshot?.json">
     <div ref="viewport" class="map-viewport">
     <div v-if="error" class="map-error" role="alert">{{ error }} <v-btn variant="text" @click="loadMap">Retry map</v-btn></div>
-    <svg v-else viewBox="0 0 940 700" role="img" aria-label="Interactive map of Japan's 47 prefectures and earthquake epicenters"
+    <svg v-else ref="svg" viewBox="0 0 940 700" role="img" aria-label="Interactive map of Japan's 47 prefectures and earthquake epicenters"
       @wheel="wheelZoom" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerleave="hovered = null" @keydown.esc="hovered = null" @pointerup="pointerEnd" @pointercancel="pointerEnd" @lostpointercapture="pointerEnd">
       <defs>
         <pattern id="ocean-dots" width="9" height="9" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".65" fill="#b9c9c7" opacity=".35" /></pattern>
         <filter id="halo" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="7" /></filter>
-        <clipPath id="map-clip"><rect width="940" height="700" /></clipPath>
+        <clipPath id="map-clip"><rect :x="visibleBounds.x" :y="visibleBounds.y" :width="visibleBounds.width" :height="visibleBounds.height" /></clipPath>
       </defs>
-      <rect width="940" height="700" fill="url(#ocean-dots)" />
+      <rect :x="visibleBounds.x" :y="visibleBounds.y" :width="visibleBounds.width" :height="visibleBounds.height" fill="url(#ocean-dots)" />
       <g class="map-rising-sun" clip-path="url(#map-clip)" aria-hidden="true" pointer-events="none" fill="#c84332" opacity=".09">
         <path v-for="ray in 16" :key="ray" d="M470 295L385-440H555Z"
           :transform="`rotate(${ray * 22.5} 470 295)`" opacity=".035" />

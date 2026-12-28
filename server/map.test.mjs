@@ -25,7 +25,7 @@ test('pinned earthquake details are visible without hover', async t => {
   assert.doesNotMatch(await render(null), /id="map-selected-details"/)
 })
 
-test('pinned events keep the full map visible while live events still zoom', async t => {
+test('pinned and live events zoom to the focused location', async t => {
   const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
   t.after(() => vite.close())
   const { default: JapanMap } = await vite.ssrLoadModule('/src/components/JapanMap.vue')
@@ -39,6 +39,6 @@ test('pinned events keep the full map visible while live events still zoom', asy
     return renderToString(app)
   }
   const overview = /transform="translate\(470, 350\) scale\(1\) translate\(-470, -350\)"/
-  assert.match(await render(event), overview)
+  assert.doesNotMatch(await render(event), overview)
   assert.doesNotMatch(await render(null), overview)
 })
