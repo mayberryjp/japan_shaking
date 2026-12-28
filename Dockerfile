@@ -6,7 +6,6 @@ RUN npm ci
 COPY index.html vite.config.js ./
 COPY about ./about
 COPY contact ./contact
-COPY history ./history
 COPY src ./src
 COPY public ./public
 COPY server ./server
