@@ -43,13 +43,14 @@ let refreshTimer
 const liveTracker = createEarthquakeTracker()
 const events = computed(() => (payload.value?.events || []).filter(event =>
   (minimum.value === 0 || event.magnitude != null && event.magnitude >= minimum.value) && matchesEarthquake(event, search.value, prefecture.value)))
+const outsideHistoryEvent = computed(() => focused.value && !events.value.some(event => event.id === focused.value.id) ? focused.value : null)
+const historyEvents = computed(() => outsideHistoryEvent.value ? [outsideHistoryEvent.value, ...events.value] : events.value)
 const aggregate = computed(() => aggregatePrefectures(events.value))
 const strongest = computed(() => {
   const magnitudes = events.value.map(event => event.magnitude).filter(value => value != null)
   return magnitudes.length ? Math.max(...magnitudes).toFixed(1) : '—'
 })
 const labels = computed(() => payload.value?.intensity_ambiguous ? approximateIntensityLabels : intensityLabels)
-const detail = computed(() => selected.value || events.value[0])
 const latestTime = computed(() => payload.value ? timeFormatter.format(new Date(payload.value.end)) : '—')
 async function loadEvents() {
   invalidateCapture()
@@ -226,7 +227,7 @@ onUnmounted(() => {
             </div>
 
             <aside ref="tableSection" class="history-panel" aria-label="Earthquake history">
-              <div class="history-heading"><h2>Earthquake history <span lang="ja">地震記録</span></h2><span class="log-count">{{ events.length }}</span></div>
+              <div class="history-heading"><h2>Earthquake history <span lang="ja">地震記録</span></h2><div class="history-actions"><button v-if="focused" class="clear-selection" @click="clearSelection">Clear ×</button><span class="log-count">{{ events.length }}</span></div></div>
               <div class="history-filters">
                 <label class="filter-row"><span>Prefecture</span><select v-model="prefecture" aria-label="Affected prefecture"><option value="">All prefectures</option><option v-for="(english, japanese) in prefectureNames" :key="japanese" :value="japanese">{{ english }} · {{ japanese }}</option></select></label>
                 <label class="filter-row"><span>Magnitude</span><select v-model.number="minimum" aria-label="Minimum magnitude"><option :value="0">All magnitudes</option><option :value="3">M 3+</option><option :value="4">M 4+</option><option :value="5">M 5+</option><option :value="6">M 6+</option></select></label>
@@ -235,16 +236,15 @@ onUnmounted(() => {
               <div class="search-row"><span aria-hidden="true">⌕</span><input v-model="search" aria-label="Search locations or affected prefectures" placeholder="Place or prefecture · 東京 / Tokyo" /></div>
               <div class="table-hint">Hover to preview · Click to pin</div>
               <div class="event-table-scroll">
-                <table class="event-table"><thead><tr><th>TIME / EPICENTER</th><th>MAG.</th><th>JMA</th></tr></thead>
+                <table class="event-table"><thead><tr><th>EVENT DETAILS</th></tr></thead>
                   <tbody @mouseleave="hovering = null">
-                    <tr v-for="event in events" :key="event.id" :class="{ 'selected-row': selected?.id === event.id, 'pinned-row': pinned?.id === event.id }"
+                    <tr v-for="event in historyEvents" :key="event.id" :class="{ 'selected-row': selected?.id === event.id, 'pinned-row': pinned?.id === event.id }"
                       @mouseenter="hovering = event">
                       <td><button class="event-select" :aria-pressed="pinned?.id === event.id" @click="togglePin(event)" @focus="hovering = event" @blur="hovering = null" @keydown.esc="clearSelection">
-                        <span class="event-date">{{ dateFormatter.format(new Date(event.occurred_at)) }} <span>{{ timeFormatter.format(new Date(event.occurred_at)).slice(0, 5) }}</span><span v-if="pinned?.id === event.id" class="pinned-label">PINNED</span></span>
-                        <span class="event-name">{{ event.location }}</span><span v-if="event.location_ja" class="event-ja" lang="ja">{{ event.location_ja }}</span>
+                        <span class="event-top"><time class="event-date" :datetime="event.occurred_at">{{ eventDateFormatter.format(new Date(event.occurred_at)) }} · {{ timeFormatter.format(new Date(event.occurred_at)) }} JST</time><span class="event-mag">M{{ event.magnitude == null ? '—' : event.magnitude.toFixed(1) }}</span><span class="intensity-badge" :style="{ '--intensity-color': intensityColor(event.max_intensity) }">JMA {{ labels[event.max_intensity] }}</span></span>
+                        <span class="event-place"><span class="event-name">{{ event.location }}</span><span v-if="event.location_ja" class="event-ja" lang="ja">{{ event.location_ja }}</span><span v-if="pinned?.id === event.id" class="pinned-label">PINNED</span><span v-if="outsideHistoryEvent?.id === event.id" class="pinned-label">OUTSIDE FILTERS</span></span>
+                        <span class="event-meta"><span>Depth {{ event.depth_km == null ? '—' : `${event.depth_km} km` }}</span><span>Felt {{ event.observations.length }} pref.</span><span v-if="event.latitude != null && event.longitude != null">{{ Math.abs(event.latitude).toFixed(2) }}°{{ event.latitude >= 0 ? 'N' : 'S' }} / {{ Math.abs(event.longitude).toFixed(2) }}°{{ event.longitude >= 0 ? 'E' : 'W' }}</span><span v-else>Coordinates unavailable</span></span>
                       </button></td>
-                      <td class="event-mag">{{ event.magnitude == null ? '—' : event.magnitude.toFixed(1) }}</td>
-                      <td><span class="intensity-badge" :style="{ '--intensity-color': intensityColor(event.max_intensity) }">{{ labels[event.max_intensity] }}</span></td>
                     </tr>
                   </tbody>
                 </table>
@@ -252,16 +252,6 @@ onUnmounted(() => {
                 <div v-else-if="!events.length" class="empty-state">{{ error ? 'Records unavailable. Retry the request above.' : 'No earthquakes match this window and filters.' }}<button v-if="search || prefecture || minimum" @click="search = ''; prefecture = ''; minimum = 0">Clear filters ↗</button></div>
               </div>
               <div class="table-footer"><span>{{ events.length }} events in this window</span><span>ALL TIMES JST <span class="tiny-clock">◷</span></span></div>
-              <div class="event-detail">
-                <div class="detail-eyebrow"><span>{{ selected ? 'SELECTED EVENT' : 'LATEST EVENT' }}</span><button v-if="selected" aria-label="Clear selected earthquake" @click="clearSelection">Clear ×</button></div>
-                <template v-if="detail">
-                  <h3>{{ detail.location_ja || detail.location }}</h3><p v-if="detail.location_ja">{{ detail.location }}</p>
-                  <time class="detail-time" :datetime="detail.occurred_at">{{ eventDateFormatter.format(new Date(detail.occurred_at)) }} · {{ timeFormatter.format(new Date(detail.occurred_at)) }} JST</time>
-                  <div class="detail-metrics"><div><span>DEPTH</span><strong>{{ detail.depth_km == null ? '—' : detail.depth_km }}<small v-if="detail.depth_km != null"> km</small></strong></div><div><span>MAX. INTENSITY</span><strong>{{ labels[detail.max_intensity] }}<small> JMA</small></strong></div><div><span>FELT IN</span><strong>{{ detail.observations.length }}<small> pref.</small></strong></div></div>
-                  <div class="coordinates"><template v-if="detail.latitude != null && detail.longitude != null">{{ Math.abs(detail.latitude).toFixed(2) }}°{{ detail.latitude >= 0 ? 'N' : 'S' }} <span>/</span> {{ Math.abs(detail.longitude).toFixed(2) }}°{{ detail.longitude >= 0 ? 'E' : 'W' }}</template><template v-else>Coordinates unavailable</template> <span class="coordinate-cross">⌖</span></div>
-                </template>
-                <p v-else class="no-detail">Select a time window with records to explore an event.</p>
-              </div>
             </aside>
           </div>
           <div class="affiliate-placement"><AffiliateAd /></div>
