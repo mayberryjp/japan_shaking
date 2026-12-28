@@ -128,6 +128,24 @@ export function createApp({ db, demo, receiver }, clock = () => Date.now()) {
       res.json({ event: events[0] })
     } catch (error) { next(error) }
   })
+  app.get('/sitemap-earthquakes.xml', (_req, res, next) => {
+    try {
+      const end = new Date(clock()).toISOString()
+      const start = new Date(Date.parse(end) - 90 * 86400000).toISOString()
+      const events = demo ? [] : receiver
+        ? readReceiverEvents(db, start, end)
+        : readArchiveEvents(db, start, end)
+      const urls = events.filter(event => {
+        const id = String(event.id)
+        const routable = receiver ? /^\d{14}$/.test(id) : /^-?\d+$/.test(id) && !/^\d{14}$/.test(id)
+        return routable && Number.isFinite(event.magnitude) && event.magnitude >= 5
+      }).map(event => `  <url><loc>https://yure.fyi/${event.id}</loc></url>`)
+      if (urls.length > 50000) throw new Error('Earthquake sitemap exceeds the 50,000 URL limit.')
+      res.type('application/xml').set('Cache-Control', 'no-cache').send(
+        `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}${urls.length ? '\n' : ''}</urlset>\n`,
+      )
+    } catch (error) { next(error) }
+  })
   const dist = resolve('dist')
   if (existsSync(dist)) {
     app.use(express.static(dist))

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import JapanMap from './components/JapanMap.vue'
 import CookieConsent from './components/CookieConsent.vue'
 import AffiliateAd from './components/AffiliateAd.vue'
@@ -16,6 +16,10 @@ const pinned = ref(null)
 const liveEvent = ref(null)
 const liveAlert = ref(null)
 const liveError = ref('')
+const pageFromPath = () => window.location.pathname.match(/^\/(history|about|contact)\/?$/)?.[1] || 'map'
+const page = ref(pageFromPath())
+const isAtlasPage = computed(() => page.value === 'map' || page.value === 'history')
+let selectionReturnPath = page.value === 'history' ? '/history/' : '/'
 const routeEventId = ref(window.location.pathname.match(/^\/(\d{14})\/?$/)?.[1] || '')
 const captureMode = computed(() => Boolean(routeEventId.value))
 const selected = computed(() => captureMode.value ? pinned.value : hovering.value || pinned.value || liveEvent.value)
@@ -24,8 +28,6 @@ const map = ref(null)
 const captureSnapshot = ref(null)
 const snapshot = computed(() => !loading.value && !error.value && pinned.value?.id === routeEventId.value ? captureSnapshot.value : null)
 const motion = ref(true)
-const about = ref(false)
-const contact = ref(false)
 const cookieSettings = ref(false)
 const contactLinks = [
   { label: 'Email', text: 'yurefyi@gmail.com', href: 'mailto:yurefyi@gmail.com' },
@@ -35,7 +37,6 @@ const search = ref('')
 const prefecture = ref('')
 const minimum = ref(0)
 const tableSection = ref(null)
-const activeNav = ref('map')
 let requestId = 0
 let selectionRequestId = 0
 let refreshInFlight = false
@@ -72,7 +73,7 @@ async function loadEvents() {
     payload.value = data
     liveTracker.reset(data.events)
     liveError.value = ''
-    const segments = window.location.pathname.split('/').filter(Boolean)
+    const segments = page.value === 'history' ? [] : window.location.pathname.split('/').filter(Boolean)
     if (segments.length > 1) throw new Error('Invalid earthquake link.')
     if (segments.length) {
       const eventId = decodeURIComponent(segments[0])
@@ -95,14 +96,14 @@ async function loadEvents() {
   } finally { if (id === requestId) loading.value = false }
 }
 async function refreshEvents() {
-  if (refreshInFlight || loading.value || !payload.value || window.location.pathname !== '/') return
+  if (refreshInFlight || loading.value || !payload.value || !['/', '/history/', '/history'].includes(window.location.pathname)) return
   refreshInFlight = true
   const id = requestId
   try {
     const response = await fetch(`/api/earthquakes?days=${days.value}`, { cache: 'no-store' })
     if (!response.ok) throw new Error(`Earthquake refresh failed (${response.status}).`)
     const data = await response.json()
-    if (id !== requestId || window.location.pathname !== '/') return
+    if (id !== requestId || !['/', '/history/', '/history'].includes(window.location.pathname)) return
     const added = liveTracker.update(data.events)
     payload.value = data
     liveError.value = ''
@@ -118,7 +119,7 @@ async function refreshEvents() {
       }
     }
   } catch (cause) {
-    if (id === requestId && window.location.pathname === '/') {
+    if (id === requestId && ['/', '/history/', '/history'].includes(window.location.pathname)) {
       liveError.value = `${cause.message} Live refresh will retry automatically.`
     }
   } finally { refreshInFlight = false }
@@ -139,23 +140,44 @@ function togglePin(event) {
     hovering.value = null
     liveEvent.value = null
     pinned.value = event
+    selectionReturnPath = page.value === 'history' ? '/history/' : '/'
     updateUrl(`/${encodeURIComponent(event.id)}`)
   }
-}
-function navigate(section) {
-  activeNav.value = section
-  if (section === 'archive') tableSection.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  else document.getElementById('atlas')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 function updateUrl(path) {
   routeEventId.value = path.match(/^\/(\d{14})\/?$/)?.[1] || ''
   if (window.location.pathname !== path) {
     window.history.pushState(null, '', path)
+    page.value = pageFromPath()
+    updatePageMetadata()
     trackAnalyticsPage()
   }
-  if (path !== '/') liveError.value = ''
+  if (!['/', '/history/', '/history'].includes(path)) liveError.value = ''
 }
-function handlePopState() { trackAnalyticsPage(); loadEvents() }
+function updatePageMetadata() {
+  const history = page.value === 'history'
+  document.title = history ? 'Earthquake History · YURE' : 'YURE · Japan Seismic Atlas'
+  document.querySelector('meta[name="description"]').setAttribute('content', history
+    ? "Explore Japan's earthquake history by date, magnitude, location and affected prefecture with YURE."
+    : "Yure — an interactive atlas of Japan's seismic history. Explore earthquakes, epicenters, and prefecture-level shaking.")
+  let canonical = document.querySelector('link[rel="canonical"]')
+  if (history) {
+    if (!canonical) {
+      canonical = document.createElement('link')
+      canonical.rel = 'canonical'
+      document.head.append(canonical)
+    }
+    canonical.href = 'https://yure.fyi/history/'
+  } else canonical?.remove()
+}
+function handlePopState() {
+  page.value = pageFromPath()
+  if (page.value === 'history') selectionReturnPath = '/history/'
+  else if (window.location.pathname === '/') selectionReturnPath = '/'
+  if (isAtlasPage.value) updatePageMetadata()
+  trackAnalyticsPage()
+  if (isAtlasPage.value) loadEvents()
+}
 function invalidateCapture() {
   captureSnapshot.value = null
   map.value?.invalidateSnapshot()
@@ -166,13 +188,14 @@ function clearSelection() {
   hovering.value = null
   pinned.value = null
   liveEvent.value = null
-  updateUrl('/')
+  updateUrl(selectionReturnPath)
 }
 watch(days, () => { clearSelection(); loadEvents() })
 watch([search, prefecture, minimum], clearSelection)
 onMounted(() => {
   window.addEventListener('popstate', handlePopState)
-  loadEvents()
+  if (isAtlasPage.value) loadEvents()
+  if (page.value === 'history') nextTick(() => tableSection.value?.scrollIntoView({ block: 'start' }))
   refreshTimer = window.setInterval(refreshEvents, 30000)
 })
 onUnmounted(() => {
@@ -191,21 +214,25 @@ onUnmounted(() => {
           <span class="brand-divider" /><span class="brand-caption">JAPAN<br>SEISMIC ATLAS</span>
         </a>
         <nav class="main-nav" aria-label="Main navigation">
-          <button :class="{ active: activeNav === 'map' }" @click="navigate('map')">Map <span>地図</span></button>
-          <button :class="{ active: activeNav === 'archive' }" @click="navigate('archive')">History <span>記録</span></button>
-          <button @click="about = true">About <span>概要</span></button>
-          <button aria-haspopup="dialog" @click="contact = true">Contact <span lang="ja">お問い合わせ</span></button>
+          <a href="/" :class="{ active: page === 'map' }">Map <span>地図</span></a>
+          <a href="/history/" :class="{ active: page === 'history' }">History <span>記録</span></a>
+          <a href="/about/" :class="{ active: page === 'about' }">About <span>概要</span></a>
+          <a href="/contact/" :class="{ active: page === 'contact' }">Contact <span lang="ja">お問い合わせ</span></a>
           <a class="affiliate-nav" href="https://hb.afl.rakuten.co.jp/hgc/5b867c51.6c760c01.5b867c52.ab207a1d/?pc=http%3A%2F%2Fwww.rakuten.co.jp%2Fat-rescue%2F&amp;link_type=text&amp;ut=eyJwYWdlIjoic2hvcCIsInR5cGUiOiJ0ZXh0IiwiY29sIjoxLCJjYXQiOjEsImJhbiI6Im5hbWUiLCJhbXAiOmZhbHNlfQ%3D%3D" target="_blank" rel="nofollow sponsored noopener">Disaster preparedness supplies <span lang="ja">防災用品</span> <small>Ad</small></a>
         </nav>
       </header>
 
       <main>
-        <section id="atlas" class="atlas-section">
+        <section v-if="isAtlasPage" id="atlas" class="atlas-section">
+          <div v-if="page === 'history'" class="history-page-intro">
+            <h1>Japan earthquake history</h1>
+            <p>Explore recorded earthquakes by location, magnitude, time window, and affected prefecture.</p>
+          </div>
           <div v-if="error" class="data-error" role="alert"><span>{{ error }}</span><v-btn variant="outlined" size="small" @click="loadEvents">Retry</v-btn></div>
           <div v-if="liveError" class="data-error" role="status"><span>{{ liveError }}</span><v-btn variant="outlined" size="small" @click="refreshEvents">Retry</v-btn></div>
           <div class="workspace-grid" :aria-busy="loading">
             <div class="map-panel">
-              <div class="map-title section-title"><h1>Japan earthquakes <span lang="ja">日本の地震</span></h1></div>
+              <div class="map-title section-title"><component :is="page === 'history' ? 'h2' : 'h1'">Japan earthquakes <span lang="ja">日本の地震</span></component></div>
               <div class="map-topline">
                 <div class="map-heading"><span class="live-dot" /><strong>{{ selected ? 'EARTHQUAKE REPLAY' : 'SEISMIC ACTIVITY' }}</strong><span class="map-range">{{ selected ? dateFormatter.format(new Date(selected.occurred_at)) : `PAST ${days === 1 ? '24 HOURS' : `${days} DAYS`}` }}</span></div>
                 <span v-if="payload?.demo || loading || error" class="demo-label">{{ payload?.demo ? 'DEMONSTRATION DATA' : loading ? 'CONNECTING…' : 'DATA UNAVAILABLE' }}</span>
@@ -256,39 +283,27 @@ onUnmounted(() => {
           </div>
           <div class="affiliate-placement"><AffiliateAd /></div>
         </section>
+        <section v-else-if="page === 'about'" class="info-page">
+          <h1>About YURE <span lang="ja">概要</span></h1>
+          <p>YURE (揺れ, “shaking”) is a visual exploration of Japan's earthquake archive, not an early-warning or safety service.</p>
+          <h2>Magnitude is not intensity</h2>
+          <p>Magnitude describes an earthquake's size. JMA intensity describes shaking observed at a location. Colors show each prefecture's highest recorded intensity; halos highlight activity. Blue is lower intensity, red is higher.</p>
+          <h2>Explore an individual tremor</h2>
+          <p>Prefectures with observations shake by default, using their highest intensity in the selected window. Hover or keyboard-focus an event to preview it, or click an event or epicenter to pin it. Use “Pause motion” for a still view. Your system's reduced-motion preference is also respected.</p>
+          <h2>Data and boundaries</h2>
+          <p>YURE reads a local SQLite earthquake archive; some installations use synthetic demonstration data. All displayed times are Japan Standard Time. The atlas checks for new records every 30 seconds, but is not an early-warning service. Automatic refresh pauses on event links.</p>
+          <p>Administrative geometry: MLIT National Land Numerical Information, simplified by SmartNews Media Research Institute. The Okinawa inset shows the main island region; remote islands are omitted from this display. Borders are for visualization, not legal or navigational use.</p>
+          <p>JMA scale: 1, 2, 3, 4, 5−, 5+, 6−, 6+, 7. Missing observations are shown as unknown, never as measured zero.</p>
+          <p><a href="/history/">Explore earthquake history</a> · <a href="/contact/">Contact YURE</a></p>
+        </section>
+        <section v-else class="info-page">
+          <h1>Contact YURE <span lang="ja">お問い合わせ</span></h1>
+          <p>Have a question, feedback, or an idea for the atlas? Get in touch or follow YURE on Twitter / X.</p>
+          <p v-for="link in contactLinks" :key="link.href"><strong>{{ link.label }}:</strong> <a :href="link.href" :target="link.external ? '_blank' : undefined" :rel="link.external ? 'noopener noreferrer' : undefined">{{ link.text }}</a></p>
+        </section>
       </main>
       <footer class="site-footer"><span>Colors: maximum JMA intensity<template v-if="payload?.demo"> · Synthetic demo data — not a live feed</template></span><span>MAP: <a href="https://nlftp.mlit.go.jp/ksj/" target="_blank" rel="noreferrer">MLIT NATIONAL LAND NUMERICAL INFORMATION</a> · VIA SMARTNEWS</span><button class="cookie-settings" @click="cookieSettings = true">Cookie settings</button><span>{{ latestTime }} JST</span></footer>
     </div>
-    <v-dialog v-model="about" scrollable>
-      <v-card class="about-card">
-        <v-card-title>Reading the atlas <span lang="ja">地図の読み方</span></v-card-title>
-        <v-card-text>
-          <p>YURE (揺れ, “shaking”) is a visual exploration of Japan's earthquake archive, not an early-warning or safety service.</p>
-          <h3>Magnitude is not intensity.</h3>
-          <p>Magnitude describes an earthquake's size. JMA intensity describes shaking observed at a location. Colors show each prefecture's highest recorded intensity; halos highlight activity. Blue is lower intensity, red is higher.</p>
-          <h3>Explore an individual tremor.</h3>
-          <p>Prefectures with observations shake by default, using their highest intensity in the selected window. Hover or keyboard-focus an event to preview it, or click an event or epicenter to pin it. Use “Pause motion” for a still view. Your system's reduced-motion preference is also respected.</p>
-          <h3>Data & boundaries</h3>
-          <p>{{ payload?.demo ? 'This installation uses synthetic demonstration earthquakes in a local SQLite database. Dates are generated when the demo database is first created. These are not real earthquake reports.' : 'This installation reads a local SQLite earthquake archive through a Node.js API. The time windows end at the time of each request.' }} All displayed times are Japan Standard Time. The atlas checks for new records every 30 seconds, but is not an early-warning service. Automatic refresh pauses on event links.</p>
-          <p>Administrative geometry: MLIT National Land Numerical Information, simplified by SmartNews Media Research Institute. The Okinawa inset shows the main island region; remote islands are omitted from this display. Borders are for visualization, not legal or navigational use.</p>
-          <p>JMA scale: 1, 2, 3, 4, 5−, 5+, 6−, 6+, 7. Missing observations are shown as unknown, never as measured zero.</p>
-          <h3>Contact & social feed</h3>
-          <p>Get in touch by email or follow YURE on Twitter / X.</p>
-          <p v-for="link in contactLinks" :key="link.href">{{ link.label }}: <a :href="link.href" :target="link.external ? '_blank' : undefined" :rel="link.external ? 'noopener noreferrer' : undefined">{{ link.text }}</a></p>
-        </v-card-text>
-        <v-card-actions><v-spacer/><v-btn color="primary" variant="flat" @click="about = false">Back to the atlas</v-btn></v-card-actions>
-      </v-card>
-    </v-dialog>
-    <v-dialog v-model="contact" max-width="520" scrollable aria-labelledby="contact-title">
-      <v-card class="about-card">
-        <v-card-title id="contact-title">Contact YURE <span lang="ja">お問い合わせ</span></v-card-title>
-        <v-card-text>
-          <p>Have a question, feedback, or an idea for the atlas? Get in touch or follow our social feed.</p>
-          <h3 v-for="link in contactLinks" :key="link.href">{{ link.label }}<br><a :href="link.href" :target="link.external ? '_blank' : undefined" :rel="link.external ? 'noopener noreferrer' : undefined">{{ link.text }}</a></h3>
-        </v-card-text>
-        <v-card-actions><v-spacer/><v-btn color="primary" variant="flat" @click="contact = false">Back to the atlas</v-btn></v-card-actions>
-      </v-card>
-    </v-dialog>
     <CookieConsent v-model="cookieSettings" />
   </v-app>
 </template>
@@ -300,6 +315,16 @@ onUnmounted(() => {
 .live-alert button{position:absolute;right:8px;top:4px;min-width:28px;min-height:32px;font-size:20px;color:#79856c}
 .affiliate-nav{display:flex;align-items:center;gap:5px;text-decoration:none;white-space:nowrap}
 .affiliate-nav:hover{text-decoration:underline}
+.main-nav>a:not(.affiliate-nav){height:100%;position:relative;display:flex;align-items:center;text-decoration:none;font-size:14px;color:#465246;white-space:nowrap}
+.main-nav>a:not(.affiliate-nav) span{font-size:12px;margin-left:5px;color:#586454}
+.main-nav>a.active:after{content:'';position:absolute;bottom:-1px;height:2px;background:#c84332;left:0;right:0}
+.info-page{max-width:760px;min-height:50vh;margin:36px auto 60px;font-size:15px;line-height:1.8;color:#455442}
+.info-page h1{font-size:26px;color:#2c342e}.info-page h1 span{font-size:13px;color:#586454}
+.info-page h2{font-size:18px;margin:24px 0 6px;color:#2c342e}
+.info-page p{margin:12px 0}.info-page a{text-decoration:underline}
+.history-page-intro{padding:8px 0 16px;color:#455442}
+.history-page-intro h1{font-size:24px;color:#2c342e}
+.history-page-intro p{font-size:14px;margin-top:4px}
 .affiliate-nav small{font-size:10px;color:#586454}
 .affiliate-placement{display:grid;grid-template-columns:minmax(0,1fr) 370px;padding-top:20px}
 .affiliate-placement>*{grid-column:2}
@@ -308,8 +333,8 @@ onUnmounted(() => {
   .site-header{height:auto;flex-wrap:wrap;gap:0;padding-top:8px}
   .brand{min-height:40px}
   .main-nav{width:100%;height:auto;min-height:44px;flex-wrap:wrap;justify-content:space-between;column-gap:12px;row-gap:0}
-  .main-nav button,.affiliate-nav{min-height:44px}
+  .main-nav a,.affiliate-nav{min-height:44px}
 }
 @media(max-width:950px){.affiliate-placement{grid-template-columns:minmax(0,1fr) 305px}}
-@media(max-width:740px){.affiliate-placement{grid-template-columns:minmax(0,1fr)}.affiliate-placement>*{grid-column:1}}
+@media(max-width:740px){.affiliate-placement{grid-template-columns:minmax(0,1fr)}.affiliate-placement>*{grid-column:1}.main-nav>a:not(.affiliate-nav){font-size:12px}.main-nav>a:not(.affiliate-nav) span{display:none}}
 </style>

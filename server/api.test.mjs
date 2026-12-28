@@ -1,12 +1,72 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from './app.mjs'
 import { openDatabase } from './db.mjs'
 import { aggregatePrefectures, createEventSnapshot, fitMapBounds, pinchMapView, matchesEarthquake } from '../src/utils.js'
+
+test('sitemap pages have matching canonical URLs and crawlable content', () => {
+  const sitemap = readFileSync('public/sitemap.xml', 'utf8')
+  const urls = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(match => match[1])
+  assert.deepEqual(urls, [
+    'https://yure.fyi/', 'https://yure.fyi/history/', 'https://yure.fyi/about/', 'https://yure.fyi/contact/',
+  ])
+  for (const url of urls.slice(1)) {
+    const path = new URL(url).pathname.slice(1)
+    const html = readFileSync(join(path, 'index.html'), 'utf8')
+    assert.ok(html.includes(`<link rel="canonical" href="${url}"`))
+    assert.match(html, /<h1>[^<]+<\/h1>/)
+    assert.match(html, /<script type="module" src="\/src\/main\.js"><\/script>/)
+  }
+  const robots = readFileSync('public/robots.txt', 'utf8')
+  assert.match(robots, /Sitemap: https:\/\/yure\.fyi\/sitemap\.xml/)
+  assert.match(robots, /Sitemap: https:\/\/yure\.fyi\/sitemap-earthquakes\.xml/)
+})
+
+test('earthquake sitemap includes only routable recent major real events', async t => {
+  const now = Date.UTC(2026, 11, 28)
+  const date = age => new Date(now - age * 86400000).toISOString()
+  const archive = openDatabase(':memory:')
+  archive.db.exec('DELETE FROM observations; DELETE FROM earthquakes')
+  const insert = archive.db.prepare('INSERT INTO earthquakes VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+  for (const [id, age, magnitude] of [[1, 0, 5], [2, 90, 6], [3, 90.01, 7], [4, -1, 8], [5, 1, 4.9], [20261226164428, 1, 7]]) {
+    insert.run(id, date(age), 'Test', 'テスト', 37, 141, 20, magnitude)
+  }
+  const receiver = new DatabaseSync(':memory:')
+  receiver.exec(`
+    CREATE TABLE earthquakes (eid TEXT PRIMARY KEY, observed_at TEXT, region TEXT, latitude REAL, longitude REAL, magnitude TEXT);
+    CREATE TABLE prefecture_observations (id INTEGER PRIMARY KEY, eid TEXT, prefecture TEXT, intensity INTEGER, reported_at TEXT, report_marker TEXT);
+  `)
+  const insertReceiver = receiver.prepare('INSERT INTO earthquakes VALUES (?, ?, ?, ?, ?, ?)')
+  for (const [id, age, magnitude] of [
+    ['20261228000000', 0, '5.0'], ['20260929000000', 90, '6.5'],
+    ['20260928000000', 91, '7'], ['20261227000000', 1, '5.0x'],
+    ['20261226000000', 2, null], ['invalid', 2, '9'],
+  ]) insertReceiver.run(id, date(age), 'Test', null, null, magnitude)
+  const servers = [
+    createApp({ ...archive, demo: false }, () => now).listen(0, '127.0.0.1'),
+    createApp({ db: receiver, receiver: true, demo: false }, () => now).listen(0, '127.0.0.1'),
+    createApp(archive, () => now).listen(0, '127.0.0.1'),
+  ]
+  await Promise.all(servers.map(server => new Promise(resolve => server.once('listening', resolve))))
+  t.after(async () => {
+    await Promise.all(servers.map(server => new Promise(resolve => server.close(resolve))))
+    archive.db.close()
+    receiver.close()
+  })
+  const get = async server => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/sitemap-earthquakes.xml`)
+    assert.equal(response.status, 200)
+    assert.match(response.headers.get('content-type'), /application\/xml/)
+    return [...(await response.text()).matchAll(/<loc>(.*?)<\/loc>/g)].map(match => match[1])
+  }
+  assert.deepEqual(await get(servers[0]), ['https://yure.fyi/1', 'https://yure.fyi/2'])
+  assert.deepEqual(await get(servers[1]), ['https://yure.fyi/20261228000000', 'https://yure.fyi/20260929000000'])
+  assert.deepEqual(await get(servers[2]), [])
+})
 
 test('receiver database is read-only and uses latest prefecture reports', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'yure-receiver-'))
