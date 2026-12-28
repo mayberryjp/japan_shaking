@@ -71,10 +71,6 @@
 .preview-notice{font-size:12px;color:#354435}
 .history-heading h2 span{font-size:12px}
 .log-count{font-size:12px;color:#4e5c4a}
-.search-row{height:42px}
-.search-row input{font-size:14px;color:#303d30}
-.search-row input::placeholder{color:#596958;opacity:1}
-.search-row select{font-size:13px;min-width:70px;color:#344434}
 .table-hint{font-size:12px;color:#556452}
 .event-table th{font-size:11px;letter-spacing:.5px;color:#50604d;font-weight:600}
 .event-date,.event-date>span,.event-ja{font-size:12px;color:#566650}
@@ -112,7 +108,6 @@
   .intensity-legend>span:first-child,.legend-item,.motion-button{font-size:11px}
   .map-coordinate,.map-coordinate span{font-size:10px}
   .preview-notice{font-size:10px;max-width:70%;white-space:normal;text-align:center}
-  .search-row input{font-size:16px}
   .event-table th{font-size:11px}
   .event-date,.event-ja{font-size:12px}
   .event-name{font-size:14px}

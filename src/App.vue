@@ -33,7 +33,6 @@ const contactLinks = [
   { label: 'Email', text: 'yurefyi@gmail.com', href: 'mailto:yurefyi@gmail.com' },
   { label: 'Twitter / X', text: '@yurefyi', href: 'https://twitter.com/yurefyi', external: true },
 ]
-const search = ref('')
 const prefecture = ref('')
 const minimum = ref(0)
 const tableSection = ref(null)
@@ -43,7 +42,7 @@ let refreshInFlight = false
 let refreshTimer
 const liveTracker = createEarthquakeTracker()
 const events = computed(() => (payload.value?.events || []).filter(event =>
-  (minimum.value === 0 || event.magnitude != null && event.magnitude >= minimum.value) && matchesEarthquake(event, search.value, prefecture.value)))
+  (minimum.value === 0 || event.magnitude != null && event.magnitude >= minimum.value) && matchesEarthquake(event, '', prefecture.value)))
 const outsideHistoryEvent = computed(() => focused.value && !events.value.some(event => event.id === focused.value.id) ? focused.value : null)
 const historyEvents = computed(() => outsideHistoryEvent.value ? [outsideHistoryEvent.value, ...events.value] : events.value)
 const aggregate = computed(() => aggregatePrefectures(events.value))
@@ -191,7 +190,7 @@ function clearSelection() {
   updateUrl(selectionReturnPath)
 }
 watch(days, () => { clearSelection(); loadEvents() })
-watch([search, prefecture, minimum], clearSelection)
+watch([prefecture, minimum], clearSelection)
 onMounted(() => {
   window.addEventListener('popstate', handlePopState)
   if (isAtlasPage.value) loadEvents()
@@ -260,7 +259,6 @@ onUnmounted(() => {
                 <label class="filter-row"><span>Magnitude</span><select v-model.number="minimum" aria-label="Minimum magnitude"><option :value="0">All magnitudes</option><option :value="3">M 3+</option><option :value="4">M 4+</option><option :value="5">M 5+</option><option :value="6">M 6+</option></select></label>
                 <label class="filter-row"><span>Time window</span><select v-model.number="days" aria-label="Earthquake time window"><option v-for="period in [1, 7, 30, 90, 180, 365]" :key="period" :value="period">{{ period === 1 ? '24 hours' : `${period} days` }}</option></select></label>
               </div>
-              <div class="search-row"><span aria-hidden="true">⌕</span><input v-model="search" aria-label="Search locations or affected prefectures" placeholder="Place or prefecture · 東京 / Tokyo" /></div>
               <div class="table-hint">Hover to preview · Click to pin</div>
               <div class="event-table-scroll">
                 <table class="event-table"><thead><tr><th>EVENT DETAILS</th></tr></thead>
@@ -276,7 +274,7 @@ onUnmounted(() => {
                   </tbody>
                 </table>
                 <div v-if="loading" class="empty-state">Loading earthquake records…</div>
-                <div v-else-if="!events.length" class="empty-state">{{ error ? 'Records unavailable. Retry the request above.' : 'No earthquakes match this window and filters.' }}<button v-if="search || prefecture || minimum" @click="search = ''; prefecture = ''; minimum = 0">Clear filters ↗</button></div>
+                <div v-else-if="!events.length" class="empty-state">{{ error ? 'Records unavailable. Retry the request above.' : 'No earthquakes match this window and filters.' }}<button v-if="prefecture || minimum" @click="prefecture = ''; minimum = 0">Clear filters ↗</button></div>
               </div>
               <div class="table-footer"><span>{{ events.length }} events in this window</span><span>ALL TIMES JST <span class="tiny-clock">◷</span></span></div>
             </aside>
@@ -328,6 +326,12 @@ onUnmounted(() => {
 .affiliate-nav small{font-size:10px;color:#586454}
 .affiliate-placement{display:grid;grid-template-columns:minmax(0,1fr) 370px;padding-top:20px}
 .affiliate-placement>*{grid-column:2}
+@media(min-width:1201px){.site-shell{width:95%;padding:0}}
+@media(min-width:1300px){
+  .atlas-section{display:grid;grid-template-columns:minmax(0,1fr) 260px;column-gap:20px;align-items:start}
+  .atlas-section>.history-page-intro,.atlas-section>.data-error{grid-column:1/-1}
+  .affiliate-placement{display:block;padding-top:0}
+}
 @media(max-width:1200px){.affiliate-placement{grid-template-columns:minmax(0,1fr) 330px}}
 @media(max-width:1050px){
   .site-header{height:auto;flex-wrap:wrap;gap:0;padding-top:8px}
