@@ -329,7 +329,7 @@ onUnmounted(invalidateSnapshot)
       <div class="tooltip-heading"><div><strong>{{ card.label.name }}</strong><span>{{ card.label.english }}</span></div><div class="tooltip-intensity"><span>JMA</span><b>{{ labels[card.label.intensity] }}</b></div></div>
       <template v-if="card.label.event">
         <div class="tooltip-event"><span>{{ card.label.timeLabel }}</span><time :datetime="card.label.event.occurred_at">{{ eventDateFormatter.format(new Date(card.label.event.occurred_at)) }}<strong>{{ timeFormatter.format(new Date(card.label.event.occurred_at)) }} <small>JST</small></strong></time></div>
-        <div class="tooltip-footer"><span>M{{ card.label.event.magnitude == null ? '—' : card.label.event.magnitude.toFixed(1) }} <template v-if="card.label.event.depth_km != null"><i /> {{ card.label.event.depth_km }} km deep</template></span><span>{{ card.label.event.location }}</span></div>
+        <div class="tooltip-footer"><span>M{{ card.label.event.magnitude == null ? '—' : card.label.event.magnitude.toFixed(1) }}</span><span>{{ card.label.event.location }}</span></div>
       </template>
 
       <p v-else class="tooltip-empty">{{ selected ? 'No observation for this event.' : 'No observations in this time window.' }}</p>

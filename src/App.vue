@@ -225,9 +225,12 @@ onUnmounted(() => {
               </div>
               <JapanMap ref="map" :events="events" :selected="selected" :focused="focused" :pinned="pinned" :loading="loading" :motion="motion" :labels="labels" :capture="captureMode" :snapshot="snapshot" @select="togglePin" />
               <div v-if="liveAlert" class="live-alert" role="status">
-                <div><strong>{{ payload?.demo ? 'New demo event' : 'New earthquake' }}</strong><span v-if="liveAlert.count > 1"> · {{ liveAlert.count }} new events</span></div>
-                <div>{{ liveAlert.event.location }} · M{{ liveAlert.event.magnitude == null ? '—' : liveAlert.event.magnitude.toFixed(1) }}</div>
-                <time :datetime="liveAlert.event.occurred_at">{{ eventDateFormatter.format(new Date(liveAlert.event.occurred_at)) }} · {{ timeFormatter.format(new Date(liveAlert.event.occurred_at)) }} JST</time>
+                <a class="live-alert-link" :href="`/${encodeURIComponent(liveAlert.event.id)}`">
+                  <div class="live-alert-heading"><span class="live-alert-indicator" aria-hidden="true" /><strong>{{ payload?.demo ? 'New demo event' : 'New earthquake' }}</strong><span v-if="liveAlert.count > 1" class="live-alert-count">{{ liveAlert.count }} new</span></div>
+                  <div class="live-alert-event"><span>{{ liveAlert.event.location }}</span><strong>M{{ liveAlert.event.magnitude == null ? '—' : liveAlert.event.magnitude.toFixed(1) }}</strong></div>
+                  <time :datetime="liveAlert.event.occurred_at">{{ eventDateFormatter.format(new Date(liveAlert.event.occurred_at)) }} · {{ timeFormatter.format(new Date(liveAlert.event.occurred_at)) }} JST</time>
+                  <span class="live-alert-action">View event details →</span>
+                </a>
                 <button aria-label="Dismiss earthquake alert" @click="liveAlert = null">×</button>
               </div>
               <div v-if="loading" class="map-loading" role="status"><v-progress-circular indeterminate size="24" width="2" color="primary" /><span>Loading earthquakes…</span></div>
@@ -250,7 +253,7 @@ onUnmounted(() => {
                       <td><button class="event-select" :aria-pressed="pinned?.id === event.id" @click="togglePin(event)" @focus="hovering = event" @blur="hovering = null" @keydown.esc="clearSelection">
                         <span class="event-top"><time class="event-date" :datetime="event.occurred_at">{{ eventDateFormatter.format(new Date(event.occurred_at)) }} · {{ timeFormatter.format(new Date(event.occurred_at)) }} JST</time><span class="event-mag">M{{ event.magnitude == null ? '—' : event.magnitude.toFixed(1) }}</span><span class="intensity-badge" :style="{ '--intensity-color': intensityColor(event.max_intensity) }">JMA {{ labels[event.max_intensity] }}</span></span>
                         <span class="event-place"><span class="event-name">{{ event.location }}</span><span v-if="event.location_ja" class="event-ja" lang="ja">{{ event.location_ja }}</span><span v-if="pinned?.id === event.id" class="pinned-label">PINNED</span><span v-if="outsideHistoryEvent?.id === event.id" class="pinned-label">OUTSIDE FILTERS</span></span>
-                        <span class="event-meta"><span>Depth {{ event.depth_km == null ? '—' : `${event.depth_km} km` }}</span><span>Felt {{ event.observations.length }} pref.</span><span v-if="event.latitude != null && event.longitude != null">{{ Math.abs(event.latitude).toFixed(2) }}°{{ event.latitude >= 0 ? 'N' : 'S' }} / {{ Math.abs(event.longitude).toFixed(2) }}°{{ event.longitude >= 0 ? 'E' : 'W' }}</span><span v-else>Coordinates unavailable</span></span>
+                        <span class="event-meta"><span>Felt {{ event.observations.length }} pref.</span><span v-if="event.latitude != null && event.longitude != null">{{ Math.abs(event.latitude).toFixed(2) }}°{{ event.latitude >= 0 ? 'N' : 'S' }} / {{ Math.abs(event.longitude).toFixed(2) }}°{{ event.longitude >= 0 ? 'E' : 'W' }}</span><span v-else>Coordinates unavailable</span></span>
                       </button></td>
                     </tr>
                   </tbody>
@@ -290,9 +293,22 @@ onUnmounted(() => {
 
 <style scoped>
 .cookie-settings{font-size:12px;min-height:44px;text-decoration:underline;white-space:nowrap;color:#59644f}
-.live-alert{position:absolute;z-index:4;top:150px;right:16px;max-width:min(310px,calc(100% - 32px));padding:12px 38px 12px 14px;background:#fcfbf7f5;border:1px solid #d6d9cd;border-left:3px solid #c84332;border-radius:4px;box-shadow:0 3px 14px #293d2420;color:#4f5c46;font-size:12px;line-height:1.6}
-.live-alert strong{color:#a63f30}.live-alert time,.live-alert div:first-child span{font-size:10px;color:#7a8471}
-.live-alert button{position:absolute;right:8px;top:4px;min-width:28px;min-height:32px;font-size:20px;color:#79856c}
+.live-alert{position:absolute;z-index:5;top:150px;right:16px;width:min(360px,calc(100% - 32px));background:#fffaf3;border:1px solid #dbb89c;border-left:5px solid #c84332;border-radius:8px;box-shadow:0 8px 26px #293d2440,0 0 0 3px #fffaf3b8;color:#354236;line-height:1.5}
+.live-alert-link{display:block;padding:16px 46px 16px 18px;border-radius:4px;color:inherit;text-decoration:none}
+.live-alert-link:hover{background:#f8eee3}
+.live-alert-link:focus-visible{outline:3px solid #a63f30;outline-offset:2px}
+.live-alert-heading{display:flex;align-items:center;gap:8px;color:#a63f30}
+.live-alert-heading strong{font-size:12px;font-weight:700;letter-spacing:.8px;text-transform:uppercase}
+.live-alert-indicator{width:9px;height:9px;flex:none;border-radius:50%;background:#c84332;box-shadow:0 0 0 4px #c8433226}
+.live-alert-count{margin-left:auto;padding:2px 7px;border-radius:999px;background:#f2e5d6;color:#80543e;font-size:10px;font-weight:600}
+.live-alert-event{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px}
+.live-alert-event>span{min-width:0;font-size:18px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.live-alert-event>strong{flex:none;padding:4px 8px;border-radius:5px;background:#c84332;color:#fff;font-size:15px;font-variant-numeric:tabular-nums}
+.live-alert time{display:block;margin-top:8px;color:#66715f;font-size:12px;font-variant-numeric:tabular-nums}
+.live-alert-action{display:block;margin-top:8px;color:#96392e;font-size:12px;font-weight:600;text-decoration:underline}
+.live-alert button{position:absolute;right:8px;top:8px;min-width:32px;min-height:32px;border-radius:50%;background:#f2e5d6;font-size:20px;color:#684f3e}
+@media(prefers-reduced-motion:no-preference){.live-alert-indicator{animation:live-alert-pulse 1.8s ease-out infinite}}
+@keyframes live-alert-pulse{50%{box-shadow:0 0 0 7px #c8433200}}
 .affiliate-nav{display:flex;align-items:center;gap:5px;text-decoration:none;white-space:nowrap}
 .affiliate-nav:hover{text-decoration:underline}
 .main-nav>a:not(.affiliate-nav){height:100%;position:relative;display:flex;align-items:center;text-decoration:none;font-size:14px;color:#465246;white-space:nowrap}
