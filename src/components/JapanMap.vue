@@ -341,7 +341,7 @@ onUnmounted(invalidateSnapshot)
 .map-viewport{position:relative;display:flex;align-items:center;align-self:stretch;flex:1;min-width:0}
 .map-viewport>svg{display:block;width:100%;max-height:637px;touch-action:none}
 .pinned-details{top:12px;right:12px}
-@media(min-width:741px){.map-viewport>svg{max-height:min(100%,637px)}}
+@media(min-width:741px){.map-viewport>svg{height:100%;max-height:none}}
 @media(max-width:740px){
   .map-stage{flex-direction:column;align-items:stretch}
   .map-viewport{flex:none;min-height:300px}

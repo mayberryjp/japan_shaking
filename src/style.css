@@ -120,12 +120,14 @@
   .workspace-grid{--panel-height:clamp(450px,calc(100dvh - 154px),800px)}
   .map-panel,.history-panel{height:var(--panel-height)}
   .map-panel{align-self:start}
+  .map-content{position:relative;flex:1;min-height:0}
+  .map-title,.map-topline,.map-stat-row{position:relative;z-index:1;pointer-events:none}
   .history-panel{min-height:0;overflow-y:auto;scrollbar-width:thin}
   .history-panel>*{flex-shrink:0}
   .history-panel .event-table-scroll{height:auto;min-height:140px;flex:1 0 140px}
-  .map-stage{min-height:0}
-  .map-stage>svg{max-height:min(100%,637px)}
+  .map-stage{position:absolute;inset:0;margin:0;min-height:0}
 }
+.map-content{position:relative}
 .atlas-section{padding-top:16px}
 .map-title{padding:18px 23px 0}
 .map-topline{padding-top:10px}
